@@ -33,8 +33,37 @@ void connectToMqtt() {
 
 void onMqttConnect(bool sessionPresent) {
   Serial.println("✅ Conectado al Broker MQTT.");
+  // Desactivar modem sleep del WiFi solo cuando la conexión MQTT está activa:
+  // aplicarlo en setupMQTT() (antes de que WiFi conecte) provocaba un reset por
+  // software ~50s tras el boot en unidades con asociación WiFi lenta (repetidores),
+  // descartando la imagen OTA nueva. Con WiFi+MQTT estables el keepalive no se retrasa.
+  static bool sleepDisabled = false;
+  if (!sleepDisabled && WiFi.isConnected()) {
+    WiFi.setSleep(false);
+    sleepDisabled = true;
+    Serial.println("📶 Modem sleep del WiFi desactivado (MQTT conectado).");
+  }
   // Suscribirse a comandos duales (individual + broadcast)
   subscribeMQTTCommands(mqttClient);
+
+  // 🟢 Publicar "online" RETENIDO. Sin esto el único mensaje retenido del tópico
+  // de reporte era el LWT {"status":"offline"}, que el broker guarda cada vez que
+  // la estación cae (o cuando resetMQTTClient() corta la conexión a lo bruto).
+  // Resultado: las 5 estaciones aparecían "offline" para siempre, incluidas las
+  // que estaban conectadas y publicando en ese momento.
+  {
+    JsonDocument doc;
+    doc["ubicacion"] = getLocationTag();
+    doc["status"] = "online";
+    doc["firmware"] = version;
+    static char buf[192];
+    size_t n = serializeJson(doc, buf, sizeof(buf));
+    if (n > 0) {
+      String reportTopic = getReportTopic();
+      mqttClient.publish(reportTopic.c_str(), 1, true, reinterpret_cast<const uint8_t*>(buf), n);
+      Serial.printf("🟢 Online retenido en [%s]: %s\n", reportTopic.c_str(), buf);
+    }
+  }
 }
 
 void onMqttDisconnect(espMqttClientTypes::DisconnectReason reason) {
@@ -60,16 +89,17 @@ void setupMQTT() {
       return;
   }
 
-  // Desactivar modem sleep del WiFi para evitar timeouts de keepalive MQTT:
-  // con la tarea síncrona de espMqttClient, el ahorro de energía del modem retrasa
-  // los PINGREQ y Mosquitto expulsa al dispositivo ("exceeded timeout").
-  WiFi.setSleep(false);
-
   mqttClient.onConnect(onMqttConnect);
   mqttClient.onDisconnect(onMqttDisconnect);
   mqttClient.onMessage(onMqttMessage);
   
   mqttClient.setServer(config.mqttServer.c_str(), config.mqttPort);
+
+  // ⏱ Keepalive: el default de espMqttClient son 15s y Mosquitto expulsa a 1.5x
+  // (22.5s). Con los bloqueos de loop() (delay del backlog, acciones MQTT) el
+  // PINGREQ se retrasaba y el broker cortaba la sesión con "has exceeded timeout,
+  // disconnecting" (15 veces en el log del broker solo para PlantaAlta).
+  mqttClient.setKeepAlive(30);
   
   // Credenciales opcionales
   if (config.mqttUser.length() > 0) {
@@ -136,8 +166,9 @@ void publishSensorData() {
         // 🛡️ QoS 0 en tiempo real: telemetría cada 3s tolera pérdida puntual, y evita los
         // PUBACK entrantes del broker que disparaban una fuga de memoria en AsyncTCP-esphome
         // (~184B por publicación, heap agotado en horas -> esp_wifi_init falla con NO_MEM).
-        mqttClient.publish(config.mqttTopic.c_str(), 0, false, payloadBuffer);
-        Serial.printf("📤 Publicando MQTT Completo [%s]: %s\n", config.mqttTopic.c_str(), payloadBuffer);
+        String telemetryTopic = getTelemetryTopic();
+        mqttClient.publish(telemetryTopic.c_str(), 0, false, payloadBuffer);
+        Serial.printf("📤 Publicando MQTT Completo [%s]: %s\n", telemetryTopic.c_str(), payloadBuffer);
         signalLed(LED_SUCCESS); 
     } else {
         Serial.println("❌ Error al serializar JSON para MQTT");

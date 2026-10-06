@@ -16,7 +16,7 @@ String githubAPIURL = "https://api.github.com/repos/JesPezz/EstacionMeteorologic
 
 String webUsername = "admin";
 String webPassword = "admin123";
-const char* version = "v5.2.7-MQTT";
+const char* version = "v5.2.9-MQTT";
 
 unsigned long lastScanTime = 0;
 const int scanInterval = 15000;
@@ -110,7 +110,7 @@ bool loadConfig() {
                                     tempConfig.altitude = 320.0;
                                     tempConfig.telegramToken = "";
                                     tempConfig.chatId = "";
-                                    tempConfig.updateOta = 3600000;
+                                    tempConfig.updateOta = 21600000;
                                     tempConfig.thingSpeakAPIKey = "";
                                     tempConfig.channelID = 0;
                                     tempConfig.mqttServer = "";
@@ -234,7 +234,7 @@ bool loadConfig() {
     if (doc["webPassword"].is<String>()) webPassword = doc["webPassword"].as<String>();
     
     if (doc["updateOta"].is<unsigned long>()) config.updateOta = doc["updateOta"].as<unsigned long>() * 3600000;
-    else config.updateOta = 3600000;
+    else config.updateOta = 21600000;
     // Safety: if updateOta is 0 or invalid, set to 1 hour
     if (config.updateOta == 0) config.updateOta = 3600000;
 

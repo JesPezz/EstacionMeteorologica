@@ -11,43 +11,50 @@ Preferences bsecPrefs;
 
 // Implementa checkIaqSensorStatus, loadState, updateState, etc. (copiar código original)
 
+// ⚠️ CRÍTICO: checkIaqSensorStatus() se llama en CADA vuelta de loop() mientras el
+// BSEC no entregue medida nueva (SensorManager.cpp), y writeLog() escribe en SPIFFS.
+// Antes, cada aviso repetido provocaba una escritura de flash por iteración.
+// Solo se escribe cuando el código cambia.
+static void reportarEstadoSensor(const char* prefijo, int estado) {
+  output = prefijo + String(estado);
+  Serial.println();
+  Serial.println(output);
+  Serial.println();
+  writeLog(output);
+}
+
 void checkIaqSensorStatus(void)
 {
-  if (iaqSensor.bsecStatus != BSEC_OK) {
-    if (iaqSensor.bsecStatus < BSEC_OK) {
-      output = "BSEC error code : " + String(iaqSensor.bsecStatus);
-      Serial.println();
-      Serial.println(output);
-      Serial.println();
-      writeLog("BSEC error code : " + String(iaqSensor.bsecStatus));
+  // Último código registrado; 0 = BSEC_OK/BME68X_OK = nada que avisar.
+  static int ultimoBsEc = 0, ultimoBme68x = 0;
 
-      for (;;)
-        signalLed(LED_ERROR); /* Halt in case of failure */
-    } else {
-      output = "BSEC warning code : " + String(iaqSensor.bsecStatus);
-      Serial.println();
-      Serial.println(output);
-      Serial.println();
-      writeLog("BSEC warning code : " + String(iaqSensor.bsecStatus));
+  if (iaqSensor.bsecStatus != BSEC_OK) {
+    // Antes, todo código < BSEC_OK caía en un bucle infinito (for(;;)) que
+    // congelaba loop() para siempre: morían en silencio el sensor y el MQTT
+    // (solo el web server seguía respondiendo, porque corre en otra tarea).
+    // El -2 (BSEC_E_DOSTEPS_VALUELIMITS) es hardware: el sensor de gas no da
+    // señal válida. Reiniciar NO lo arregla (ya se reinició y volvió a -2),
+    // así que reiniciar aquí solo convertiría el cuelgue en un bucle de boot.
+    // Se avisa y se sigue operando con el resto de datos.
+    if (iaqSensor.bsecStatus != ultimoBsEc) {
+      ultimoBsEc = iaqSensor.bsecStatus;
+      reportarEstadoSensor(iaqSensor.bsecStatus < BSEC_OK ? "BSEC error code : " : "BSEC warning code : ",
+                           iaqSensor.bsecStatus);
     }
+    if (iaqSensor.bsecStatus < BSEC_OK) signalLed(LED_ERROR);
+  } else {
+    ultimoBsEc = 0;
   }
 
   if (iaqSensor.bme68xStatus != BME68X_OK) {
-    if (iaqSensor.bme68xStatus < BME68X_OK) {
-      output = "BME68X error code : " + String(iaqSensor.bme68xStatus);
-      Serial.println();
-      Serial.println(output);
-      Serial.println();
-      writeLog("BME68X error code : " + String(iaqSensor.bme68xStatus));
-      for (;;)
-        signalLed(LED_ERROR); /* Halt in case of failure */
-    } else {
-      output = "BME68X warning code : " + String(iaqSensor.bme68xStatus);
-      Serial.println();
-      Serial.println(output);
-      Serial.println();
-      writeLog("BME68X warning code : " + String(iaqSensor.bme68xStatus));
+    if (iaqSensor.bme68xStatus != ultimoBme68x) {
+      ultimoBme68x = iaqSensor.bme68xStatus;
+      reportarEstadoSensor(iaqSensor.bme68xStatus < BME68X_OK ? "BME68X error code : " : "BME68X warning code : ",
+                           iaqSensor.bme68xStatus);
     }
+    if (iaqSensor.bme68xStatus < BME68X_OK) signalLed(LED_ERROR);
+  } else {
+    ultimoBme68x = 0;
   }
 }
 
@@ -108,6 +115,22 @@ void loadState() {
 }
 
 void updateState() { // <--- SIN "BME_Sensor::"
+    // Si el algoritmo BSEC falló, el blob de estado que devuelve getState() es basura:
+    // guardarlo envenena la calibración al volver a cargarlo en el próximo arranque.
+    // Con un sensor de gas roto (-2) la Regla 1 de abajo (precisión 0) dispara un guardado
+    // en cada vuelta, y era justo ahí donde el dispositivo se quedaba colgado sin
+    // volver a registrar ni el heap-log de 30 s ni un solo paquete MQTT.
+    // No se toca la máquina de estados del BSEC mientras esté en error.
+    if (iaqSensor.bsecStatus != BSEC_OK) {
+        static bool avisado = false;
+        if (!avisado) {
+            avisado = true;
+            Serial.printf("⚠️ BSEC en error (%d): no se guarda el estado.\n", iaqSensor.bsecStatus);
+            writeLog("⚠️ BSEC en error (" + String(iaqSensor.bsecStatus) + "): estado no guardado");
+        }
+        return;
+    }
+
     bool shouldUpdate = false;
     byte currentAccuracy = iaqSensor.iaqAccuracy;
     unsigned long now = millis();

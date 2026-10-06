@@ -27,6 +27,14 @@ const char* COMMAND_TOPIC_BROADCAST = "estacion/all/comando";
 String getCommandTopic()       { return "estacion/" + getLocationTag() + "/comando"; }
 String getReportTopic()        { return "estacion/reporte/" + getLocationTag(); }
 
+// Telemetría en un tópico por estación. Lo usan tanto la publicación en tiempo
+// real como el backlog, para que los datos históricos no acaben en otro tópico.
+String getTelemetryTopic() {
+    String tag = getLocationTag();
+    if (config.mqttTopic.length() == 0) return tag;
+    return config.mqttTopic + "/" + tag;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Estado interno para acciones no bloqueantes (reiniciar / OTA)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -172,13 +180,23 @@ void handleMqttMessage(const char* topic, char* payload, const espMqttClientType
     if (index == 0) {
         payloadInProgress = true;
     }
-    if (payloadInProgress && index + len <= sizeof(incomingPayload)) {
+    if (payloadInProgress && index + len < sizeof(incomingPayload)) {
         memcpy(incomingPayload + index, payload, len);
     }
 
     // Dataset se completa cuando llega el último fragmento o total==len (mensaje en un solo paquete)
     if (index + len >= total) {
         payloadInProgress = false;
+
+        // 🛡️ El guard de arriba es estricto (<) para dejar sitio al '\0' final. Un
+        // payload mayor que el buffer nunca se copió entero, así que no se puede
+        // ni terminar en '\0' ni leer: se descarta en lugar de leer fuera de rango.
+        if (total >= sizeof(incomingPayload)) {
+            Serial.printf("⚠️ Payload MQTT descartado: %u B exceden el buffer de %u B.\n",
+                          (unsigned)total, (unsigned)sizeof(incomingPayload));
+            return;
+        }
+
         incomingPayload[total] = '\0';
 
         String received = String(incomingPayload, total);

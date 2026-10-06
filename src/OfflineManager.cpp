@@ -2,6 +2,7 @@
 #include "config.h"       // Para acceder al nombre del tópico y configuración
 #include "SPIFFS.h"
 #include "MQTTManager.h"  // Para usar mqttClient.publish()
+#include "MQTTCommands.h" // getTelemetryTopic() (mismo tópico que la telemetría en vivo)
 
 const char* BACKLOG_FILE = "/backlog.txt";
 const char* BACKLOG_PROC_FILE = "/backlog_proc.txt";
@@ -88,7 +89,7 @@ void processBacklog() {
             }
 
             if (sentCount < MAX_BATCH) {
-                mqttClient.publish(config.mqttTopic.c_str(), 1, false, lineBuffer);
+                mqttClient.publish(getTelemetryTopic().c_str(), 1, false, lineBuffer);
                 sentCount++;
 
                 Serial.printf("📤 Reenviando dato histórico (%d/%d): %s\n", sentCount, MAX_BATCH, lineBuffer);

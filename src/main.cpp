@@ -126,7 +126,19 @@ if (!testFile) {
   }
   
   loadConfig();
-  
+
+  // ✅ Confirmación temprana OTA (Fail-Safe): si se arrancó una imagen recién
+  // instalada (PENDING_VERIFY), confirmarla de inmediato, ANTES de cualquier
+  // llamada de red/sensor (sendTelegramMessage, checkForUpdates...) que pueda
+  // colgar la imagen sin confirmar y hacer que el bootloader la revierta.
+  const esp_partition_t* runningPart = esp_ota_get_running_partition();
+  esp_ota_img_states_t otaState;
+  if (esp_ota_get_state_partition(runningPart, &otaState) == ESP_OK && otaState == ESP_OTA_IMG_PENDING_VERIFY) {
+      esp_ota_mark_app_valid_cancel_rollback();
+      Serial.println("✅ Firmware verificado: imagen OTA confirmada como válida (confirmación temprana).");
+      writeLog("✅ Firmware verificado: imagen OTA confirmada como válida (confirmación temprana).");
+  }
+
   // Cargar Modo Prueba (Canal Beta) al iniciar el sistema
   bool modoPruebaActivo = getTestMode();
   Serial.printf("⚙️ Canal de actualización cargado: %s\n", modoPruebaActivo ? "BETA (Pre-releases)" : "ESTABLE (Latest)");
@@ -207,25 +219,6 @@ syncClock();
   Serial.println();
   sendTelegramMessage("ℹ️ Estado del ESP32", config);
   Serial.println();
-  
-  // ✅ Auto-Rollback OTA (Fail-Safe): SOLO para imágenes recién instaladas por OTA
-  // (estado PENDING_VERIFY). Si no hay WiFi al arrancar la imagen nueva, se deshace;
-  // si la imagen ya fue confirmada, NUNCA se hace rollback, solo modo AP/backlog.
-  const esp_partition_t* running = esp_ota_get_running_partition();
-  esp_ota_img_states_t otaState;
-  if (esp_ota_get_state_partition(running, &otaState) == ESP_OK && otaState == ESP_OTA_IMG_PENDING_VERIFY) {
-      if (WiFi.status() == WL_CONNECTED) {
-          esp_ota_mark_app_valid_cancel_rollback();
-          Serial.println("✅ Firmware verificado y confirmado como válido. Auto-rollback cancelado.");
-          writeLog("✅ Firmware verificado y confirmado como válido. Auto-rollback cancelado.");
-      } else {
-          Serial.println("❌ Imagen OTA nueva sin confirmar sin WiFi. Ejecutando rollback a la partición anterior...");
-          writeLog("❌ Imagen OTA nueva sin confirmar sin WiFi. Ejecutando rollback a la partición anterior...");
-          delay(1000);
-          esp_ota_mark_app_invalid_rollback_and_reboot();
-      }
-  }
-  Serial.println();
   // Imprimir el encabezado
   output = "Timestamp [ms], IAQ, IAQ accuracy, Static IAQ, CO2 equivalent, breath VOC equivalent, raw temp[°C], pressure [hPa], raw relative humidity [%], gas [Ohm], Stab Status, run in status, comp temp[°C], comp humidity [%], gas percentage";
   Serial.println(output);
@@ -247,6 +240,23 @@ syncClock();
 void loop() {
   // 1. MANTENIMIENTO DEL SISTEMA
   checkWiFiConnection(); 
+
+  // ✅ Confirmar imagen OTA pendiente en cuanto haya WiFi (unidades con asociación WiFi lenta)
+  static bool otaConfirmed = false;
+  if (!otaConfirmed) {
+      const esp_partition_t* runPart = esp_ota_get_running_partition();
+      esp_ota_img_states_t otaState;
+      if (esp_ota_get_state_partition(runPart, &otaState) == ESP_OK && otaState == ESP_OTA_IMG_PENDING_VERIFY) {
+          if (WiFi.status() == WL_CONNECTED) {
+              esp_ota_mark_app_valid_cancel_rollback();
+              Serial.println("✅ Firmware verificado: imagen OTA confirmada al conectar WiFi.");
+              writeLog("✅ Firmware verificado: imagen OTA confirmada al conectar WiFi.");
+              otaConfirmed = true;
+          }
+      } else {
+          otaConfirmed = true;
+      }
+  } 
 
   // ⚙️ Procesar acciones pendientes de comandos MQTT (reiniciar / OTA) no bloqueantes
   processPendingMqttActions(); 
@@ -296,8 +306,15 @@ void loop() {
       stateUpdateCounter = 0;
       updateState();
       String fwURL = checkForUpdates();
-      if (fwURL.length() > 0) downloadAndUpdate(fwURL);
-      loadState();
+      if (fwURL.length() > 0) {
+          downloadAndUpdate(fwURL);
+          // NO llamar loadState(): downloadAndUpdate() reinicia la estación tras OTA
+      } else {
+          // Solo si NO hubo OTA, restaurar el estado desde NVS puede ser peligroso
+          // si se hace sobre un BSEC ya corriendo (dispara -2 en algunos sensores).
+          // Mantenerlo SOLO si alguna vez fue necesario; pero tras 6h repetido mata el sensor.
+          // Optamos por NO cargarlo en chequeos periódicos.
+      }
       lastUpdateCheck = millis();
   }
 
@@ -406,7 +423,7 @@ void loop() {
       }
   }
 
-  checkClockSync();
+  checkClockSync(); 
   yield(); 
 }
 

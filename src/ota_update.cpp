@@ -31,6 +31,29 @@ void enableWatchdog() {
     sendTelegramMessage("✅ OTA finalizada: Reactivando procesos y Watchdog.", config);
 }
 
+// Compara versiones "v5.2.8-MQTT" numéricamente → 50208, "v5.2.7-MQTT" → 50207.
+// Necesario porque comparar por igualdad degradaba la estación: una imagen nueva
+// (p.ej. instalada a mano o venida del canal BETA) veía que GitHub devolvía otra
+// versión distinta y se autodesactualizaba a la más antigua en cada arranque.
+static unsigned long claveVersion(const String& v) {
+    static const int factor[3] = {10000, 100, 1};
+    unsigned long clave = 0;
+    int campo = 0;
+    bool digitos = false;
+    for (size_t i = 0; i < v.length() && campo < 3; i++) {
+        char c = v[i];
+        if (c >= '0' && c <= '9') {
+            clave += (c - '0') * factor[campo];
+            digitos = true;
+        } else if (c == '.' && digitos) {
+            campo++;
+        } else if (digitos) {
+            break;  // sufijo "-MQTT" (o build "+3800"): fin de la versión
+        }
+    }
+    return clave;
+}
+
 // 🔹 Verificar nueva versión en GitHub Releases y devolver la URL de descarga
 String checkForUpdates() {
     Serial.println("🔍 Verificando nueva versión en GitHub Releases...");
@@ -87,8 +110,16 @@ String checkForUpdates() {
 
         http.end();
 
-        if (newVersion == version) {
+        unsigned long claveRemota = claveVersion(newVersion);
+        unsigned long claveLocal = claveVersion(version);
+        if (claveRemota == claveLocal) {
             Serial.println("✅ El ESP32 ya está actualizado.");
+            return "";
+        }
+        if (claveRemota < claveLocal) {
+            Serial.printf("⬇️ GitHub tiene una versión ANTERIOR (%s < %s): no se degrada.\n",
+                          newVersion.c_str(), version);
+            writeLog("⬇️ GitHub tiene una versión anterior (" + newVersion + " < " + version + "): no se degrada.");
             return "";
         }
 

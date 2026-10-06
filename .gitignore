@@ -10,6 +10,8 @@ Data/wifi.json
 .vscode/launch.json
 # Credenciales de cuenta de servicio (Google Sheets) - NO subir
 tools/credenciales/
+# Respaldo de configuraciones de los ESP32 (config.json descargado por IP)
+backups_config/
 
 .vscode/c_cpp_properties.json
 .github/instructions/
