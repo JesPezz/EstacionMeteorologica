@@ -142,6 +142,20 @@ static void handleCommand(const String& command, bool isBroadcast) {
         restartAt = millis() + 1000; // reinicio no bloqueante al cabo de 1s
         Serial.println("🔁 Reinicio programado en 1 segundo.");
     }
+    else if (command == "borrar_calibracion" || command == "reset_calibracion" || command == "clear_bsec" || command == "reset_bsec") {
+        doc["status"] = "borrando_calibracion";
+        publishReport(doc);
+        Serial.println("🧹 Borrando estado de calibración BSEC (NVS bsec_data)...");
+        {
+            Preferences bsecPrefs;
+            bsecPrefs.begin("bsec_data", false);
+            bsecPrefs.clear();
+            bsecPrefs.end();
+        }
+        Serial.println("🔁 Reiniciando para recalibrar BSEC...");
+        pendingRestart = true;
+        restartAt = millis() + 1500;
+    }
     else if (command == "actualizar") {
         // Respuesta inmediata para no dejar la ventana de agregación vacía
         doc["status"] = "actualizando";
