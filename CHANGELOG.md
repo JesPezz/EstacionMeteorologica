@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## v5.3.0-MQTT - 2026-12-07
+
+- **Agregado: monitoreo de batería con INA219 (I2C 0x40)** en el módulo nuevo `src/PowerMonitor.cpp`. Lee el shunt (0,1 Ω en el positivo de la célula, LSB 10 µV) y el voltaje de bus (LSB 4 mV) y publica `batteryVoltage`, `batteryCurrent` y `batteryPower` en la telemetría MQTT. Si el INA219 no responde, los campos se omiten y la estación sigue normal.
+- **Agregado: NeoPixel de estado en GPIO27** (`Adafruit_NeoPixel`, 1 LED, brillo 60). Colores: rojo = sin WiFi, ámbar = WiFi sin MQTT, naranja = batería baja (<3,4 V), verde = todo OK.
+- **Cambiado: versión** a `v5.3.0-MQTT` para publicar por canal BETA (prerelease).
+
 ## v5.2.9-MQTT - 2026-10-06
 
 - **Corregido: el chequeo horario de OTA volvía a aplicar `loadState()` sobre el BSEC en marcha.** En `src/main.cpp`, cuando `checkForUpdates()` no encontraba nueva versión, el bloque horario ejecutaba `loadState()` cada `config.updateOta`. Aplicar el estado de calibración NVS mientras el sensor BSEC ya está inicializado y funcionando provoca, en algunos sensores (caso de PlantaBaja), `BSEC_E_DOSTEPS_VALUELIMITS (-2)` persistente. Ahora `loadState()` solo se invoca en `setup()` (arranque) y **nunca** en los chequeos periódicos; solo se llama tras una OTA exitosa (`downloadAndUpdate()` reinicia el dispositivo). Esto evita que cada 6h el sensor se "reinicialice" desde NVS.

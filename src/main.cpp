@@ -29,6 +29,7 @@
 #include "VoltageMonitor.h"
 #include "esp_system.h" // Para diagnosticar motivo de reinicio
 #include "VoltageMonitor.h"
+#include "PowerMonitor.h"
 
 // En main.cpp (variables globales o estáticas)
 int lastProcessedHour = -1; 
@@ -173,6 +174,7 @@ if (!testFile) {
   Serial.println();
   iaqSensor.begin(BME68X_I2C_ADDR_LOW, Wire);
   setupBsecSensor();
+  setupPowerMonitor();
   Serial.println();
 
   output = "\nBSEC library version " + String(iaqSensor.version.major) + "." + String(iaqSensor.version.minor) + "." + String(iaqSensor.version.major_bugfix) + "." + String(iaqSensor.version.minor_bugfix);
@@ -273,6 +275,7 @@ void loop() {
   
   // Chequeo de voltaje periódicamente (nuevo)
   checkVoltage();
+  loopPowerMonitor();
   
   // 🧠 Monitoreo periódico de memoria para diagnosticar fugas/fragmentación (cada ~30 seg)
   static unsigned long lastHeapLog = 0;

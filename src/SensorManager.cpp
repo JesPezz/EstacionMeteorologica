@@ -3,6 +3,7 @@
 #include "TimeManager.h"
 #include "WiFiManager.h"
 #include "BME_Sensor.h"
+#include "PowerMonitor.h"
 
 // Variables estáticas para el control de tiempo
 static unsigned long lastSyncTime = 0;
@@ -141,4 +142,12 @@ void populateSensorJson(JsonDocument& doc) {
     doc["gasPercentage"] = iaqSensor.gasPercentage;
     doc["stabilizationStatus"] = iaqSensor.stabStatus; // Ojo con el nombre que decidiste usar aquí vs Google Sheets
     doc["runInStatus"] = iaqSensor.runInStatus;
+
+    // 4. Batería (INA219, opcional: si no está, los campos van a null)
+    float batV, batA;
+    if (getBatterySnapshot(batV, batA)) {
+        doc["batteryVoltage"] = serialized(String(batV, 2));
+        doc["batteryCurrent"] = serialized(String(batA, 3));
+        doc["batteryPower"]   = serialized(String(batV * batA, 2));
+    }
 }
