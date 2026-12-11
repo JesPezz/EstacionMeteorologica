@@ -77,7 +77,7 @@
         "type": "telegram bot",
         "botname": "BotChiller",
         "usernames": "",
-        "chatids": "***",
+        "chatids": "",
         "baseapiurl": "",
         "testenvironment": false,
         "updatemode": "polling",
@@ -118,7 +118,7 @@
         "type": "telegram bot",
         "botname": "Estación Meteorológica",
         "usernames": "",
-        "chatids": "***",
+        "chatids": "6921079409",
         "baseapiurl": "",
         "testenvironment": false,
         "updatemode": "polling",
@@ -223,7 +223,7 @@
         "type": "function",
         "z": "tab_clima",
         "name": "Prep Google Sheets",
-        "func": "// El payload ya viene listo desde el nodo anterior.\n// Solo lo pasamos tal cual.\nreturn msg;",
+        "func": "// El payload ya viene listo desde el nodo anterior.\n// Solo lo pasamos tal cual.\nreturn msg;\n\n// Guardamos la fila por si el Apps Script no responde y hay que reintentar.\nflow.set('gsheet_pending', msg.payload);\nreturn msg;",
         "outputs": 1,
         "timeout": 0,
         "noerr": 0,
@@ -1515,6 +1515,57 @@
         "wires": [
             [
                 "4aadc8c47da863c7"
+            ]
+        ]
+    },
+    {
+        "id": "retry_gsheets_catch",
+        "type": "catch",
+        "z": "tab_clima",
+        "name": "Fallo Google",
+        "scope": [
+            "http_gsheets"
+        ],
+        "uncaught": false,
+        "wires": [
+            [
+                "retry_gsheets_fn"
+            ]
+        ]
+    },
+    {
+        "id": "retry_gsheets_fn",
+        "type": "function",
+        "z": "tab_clima",
+        "name": "Reintento Google",
+        "outputs": 1,
+        "func": "// El Apps Script a veces no responde; reintentamos la misma fila hasta 5 veces.\nmsg._retry = (msg._retry || 0) + 1;\nif (msg._retry > 5) { node.warn('Google Sheets: fila descartada tras 5 reintentos'); return null; }\nvar fila = flow.get('gsheet_pending');\nif (fila) { msg.payload = fila; }\nnode.warn('Google Sheets sin respuesta, reintento ' + msg._retry + '/5 en 60 s');\nreturn msg;",
+        "wires": [
+            [
+                "retry_gsheets_delay"
+            ]
+        ]
+    },
+    {
+        "id": "retry_gsheets_delay",
+        "type": "delay",
+        "z": "tab_clima",
+        "name": "60 s",
+        "pauseType": "delay",
+        "timeout": "60",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "wires": [
+            [
+                "http_gsheets"
             ]
         ]
     }
