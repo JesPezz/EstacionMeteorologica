@@ -150,4 +150,5 @@ void populateSensorJson(JsonDocument& doc) {
         doc["batteryCurrent"] = serialized(String(batA, 3));
         doc["batteryPower"]   = serialized(String(batV * batA, 2));
     }
+    doc["mainsPower"] = isMainsOk();
 }

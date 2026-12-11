@@ -167,7 +167,13 @@ void publishSensorData() {
         // PUBACK entrantes del broker que disparaban una fuga de memoria en AsyncTCP-esphome
         // (~184B por publicación, heap agotado en horas -> esp_wifi_init falla con NO_MEM).
         String telemetryTopic = getTelemetryTopic();
-        mqttClient.publish(telemetryTopic.c_str(), 0, false, payloadBuffer);
+        // Diagnóstico de la caída de heap: id 0 = el paquete no entró en la cola de salida.
+        uint32_t heapAntes = ESP.getFreeHeap();
+        uint16_t packetId = mqttClient.publish(telemetryTopic.c_str(), 0, false, payloadBuffer);
+        static uint16_t publicados = 0;
+        if (++publicados % 20 == 0) {
+            writeLog("📤 MQTT id=" + String(packetId) + " heap " + String(heapAntes) + "→" + String(ESP.getFreeHeap()));
+        }
         Serial.printf("📤 Publicando MQTT Completo [%s]: %s\n", telemetryTopic.c_str(), payloadBuffer);
         signalLed(LED_SUCCESS); 
     } else {

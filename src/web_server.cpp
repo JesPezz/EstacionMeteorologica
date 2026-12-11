@@ -5,6 +5,7 @@
 #include "mbedtls/base64.h"
 #include <Update.h>
 #include "SensorManager.h"
+#include "PowerMonitor.h"
 #include "led_task.h"
 #include "notifications.h"
 #include <WiFi.h>
@@ -24,7 +25,7 @@ std::vector<WiFiNetwork> wifiNetworks; // Declare wifiNetworks globally
 extern const char index_html_start[] asm("_binary_data_index_html_start");
 extern const char index_html_end[]   asm("_binary_data_index_html_end");
 
-AsyncWebServerResponse* prepareCORSResponse(AsyncWebServerRequest* request, int code, String contentType);
+AsyncWebServerResponse* prepareCORSResponse(AsyncWebServerRequest* request, int code, String contentType, const String& content);
 String contentType;
 AsyncWebServer server(80);
 AsyncEventSource events("/events");
@@ -80,8 +81,11 @@ struct NetworkConfig {
 
 NetworkConfig newNet;
 
-AsyncWebServerResponse* prepareCORSResponse(AsyncWebServerRequest* request, int code, String contentType) {
-    AsyncWebServerResponse* response = request->beginResponse(code, contentType);
+// Devuelve la respuesta lista para enviar: quien la crea DEBE pasarla a
+// request->send(response). Crearla y no enviarla filtra el objeto en cada
+// petición (el panel consulta /sensor_data cada 5 s hasta agotar el heap).
+AsyncWebServerResponse* prepareCORSResponse(AsyncWebServerRequest* request, int code, String contentType, const String& content) {
+    AsyncWebServerResponse* response = request->beginResponse(code, contentType, content);
     response->addHeader("Access-Control-Allow-Origin", "*");
     response->addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     response->addHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -244,59 +248,28 @@ bool parseRequestJSON(AsyncWebServerRequest* request, DynamicJsonDocument& doc) 
 }
 
 void handleWiFiScan(AsyncWebServerRequest* request) {
-    if(otaInProgress) {
-        request->send(503, "text/plain", "Actualización OTA en progreso.");
-        return;
-    }
+    if(otaInProgress) { request->send(503, "text/plain", "Actualización OTA en progreso."); return; }
 
-    // Comprobar estado del escaneo asíncrono
-    int scanRes = WiFi.scanComplete();
-    if (scanRes == -2) {
-        // No iniciado: arrancar escaneo asíncrono y devolver lista vacía temporalmente
-        Serial.println("📤 Escaneo no iniciado. Lanzando WiFi.scanNetworks(true) y devolviendo [].");
-        WiFi.scanNetworks(true);
-        request->send(200, "application/json", "[]");
-        return;
-    }
-
-    if (scanRes == 0) {
-        // Sin redes encontradas
-        request->send(200, "application/json", "[]");
-        return;
-    }
-
-    if (scanRes > 0) {
-        Serial.printf("📡 Escaneo completado: %d redes encontradas\n", scanRes);
-        JsonDocument doc;
-        JsonArray jsonNetworks = doc.to<JsonArray>();
-
-        for (int i = 0; i < scanRes; ++i) {
-            JsonObject obj = jsonNetworks.add<JsonObject>();
-            String ssid = WiFi.SSID(i);
-            int rssi = WiFi.RSSI(i);
-            int enc = WiFi.encryptionType(i);
-            obj["ssid"] = ssid;
-            obj["rssi"] = rssi;
-            obj["secured"] = enc != WIFI_AUTH_OPEN;
+    // La lista la mantiene wifiScanTask (WiFiManager::scanNetworks); aqui solo se
+    // sirve la cache. Antes se leia WiFi.scanComplete(), que con -1 (escaneo en
+    // curso) no encajaba en ninguna rama y la web se quedaba siempre en [].
+    if (wifiNetworks.empty()) {
+        if (xSemaphoreTake(wifiMutex, pdMS_TO_TICKS(100))) {
+            scanRequested = true;
+            xSemaphoreGive(wifiMutex);
         }
-
-        // Opcional: limpiar resultados en la pila de escaneo
-        WiFi.scanDelete();
-
-        String jsonResponse;
-        serializeJson(doc, jsonResponse);
-        request->send(200, "application/json", jsonResponse);
-        return;
     }
 
-    // Estado de escaneo en progreso u otro: devolver la caché si la tenemos
     JsonDocument doc;
     JsonArray jsonNetworks = doc.to<JsonArray>();
-    for (const auto& net : networks) {
-        JsonObject obj = jsonNetworks.add<JsonObject>();
-        obj["ssid"] = net.ssid;
-        obj["rssi"] = net.rssi;
-        obj["secured"] = net.encryptionType != WIFI_AUTH_OPEN;
+    if (xSemaphoreTake(wifiMutex, pdMS_TO_TICKS(2000))) {
+        for (const auto& net : wifiNetworks) {
+            JsonObject obj = jsonNetworks.add<JsonObject>();
+            obj["ssid"] = net.ssid;
+            obj["rssi"] = net.rssi;
+            obj["secured"] = net.encryptionType != WIFI_AUTH_OPEN;
+        }
+        xSemaphoreGive(wifiMutex);
     }
     String jsonResponse;
     serializeJson(doc, jsonResponse);
@@ -401,7 +374,6 @@ void handleESPStatus(AsyncWebServerRequest *request) {
         return;
     }
 
-    AsyncWebServerResponse* response = prepareCORSResponse(request, 200, "application/json");
     JsonDocument doc;
     
     doc["ip"] = WiFi.localIP().toString();
@@ -413,7 +385,7 @@ void handleESPStatus(AsyncWebServerRequest *request) {
 
     String json;
     serializeJson(doc, json);
-    request->send(200, "application/json", json);
+    request->send(prepareCORSResponse(request, 200, "application/json", json));
 
 }
 
@@ -438,11 +410,13 @@ void handleOTA(AsyncWebServerRequest *request, const String &filename, size_t in
         size_t firmwareSize = request->contentLength();
         Serial.printf("📥 Iniciando OTA: %s (%d bytes)\n", filename.c_str(), firmwareSize);
         signalLed(LED_PROGRESS);
+        ledAvisoOta(true);   // azul pulsante mientras se escribe el firmware
         
         if (!Update.begin(firmwareSize, U_FLASH)) {
             Serial.println("❌ No se pudo iniciar la OTA");
             writeLog("❌ No se pudo iniciar la OTA");
             signalLed(LED_ERROR);
+            ledAvisoOta(false);
             request->send(500, "text/plain", "Error al iniciar actualización");
             enableWatchdog(); // Reactiva el Watchdog y reanuda la tarea 
             return;
@@ -457,6 +431,7 @@ void handleOTA(AsyncWebServerRequest *request, const String &filename, size_t in
         Serial.println("❌ Error al escribir en Flash");
         writeLog("❌ Error al escribir en Flash");
         signalLed(LED_ERROR);
+        ledAvisoOta(false);
         request->send(500, "text/plain", "Error al escribir en Flash");
         otaInProgress = false;
         return;
@@ -469,6 +444,7 @@ void handleOTA(AsyncWebServerRequest *request, const String &filename, size_t in
             Serial.println("❌ Error en la transferencia OTA.");
             writeLog("❌ Error en la transferencia OTA.");
             signalLed(LED_ERROR);
+            ledAvisoOta(false);
             request->send(500, "text/plain", "Error en la transferencia OTA.");
             otaInProgress = false;
             return;
@@ -879,7 +855,6 @@ void restartESP32Task(void *parameter) {
 
 void handleSensorData(AsyncWebServerRequest *request) {
     JsonDocument doc;
-    AsyncWebServerResponse* response = prepareCORSResponse(request, 200, "application/json");
     
     if(xSemaphoreTake(sensorMutex, pdMS_TO_TICKS(1000)) == pdTRUE) {
         const char* precisiones[] = {"No disponible", "Baja", "Media", "Alta"};
@@ -907,11 +882,20 @@ void handleSensorData(AsyncWebServerRequest *request) {
     }
     doc["battery_voltage"] = v;
     doc["battery_status"] = status; // "absent", "undervoltage", "ok", "unknown"
+
+    // Valores completos del INA219 (el voltaje ya va arriba).
+    float bv, ba;
+    if (getBatterySnapshot(bv, ba)) {
+        doc["battery_current"] = ba;
+        doc["battery_power"]   = bv * ba;
+    }
+    doc["mains_power"] = isMainsOk();
+
     if (WiFi.status() == WL_CONNECTED) doc["rssi"] = WiFi.RSSI();
 
     String json;
     serializeJson(doc, json); // Serializa a String
-    request->send(200, "application/json", json); // Envía respuesta
+    request->send(prepareCORSResponse(request, 200, "application/json", json));
 }
 
 void initWiFiScanner() {

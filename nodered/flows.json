@@ -1,0 +1,1521 @@
+[
+    {
+        "id": "tab_clima",
+        "type": "tab",
+        "label": "Estación Meteorológica",
+        "disabled": false,
+        "info": ""
+    },
+    {
+        "id": "26b0676430607f22",
+        "type": "tab",
+        "label": "Monitor Chiller Láser",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "mqtt_local",
+        "type": "mqtt-broker",
+        "name": "Mosquitto Local",
+        "broker": "localhost",
+        "port": "1884",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "influx_local",
+        "type": "influxdb",
+        "hostname": "127.0.0.1",
+        "port": "8086",
+        "protocol": "http",
+        "database": "sensores",
+        "name": "Influx Local",
+        "usetls": false,
+        "tls": "",
+        "influxdbVersion": "1.x",
+        "url": "http://localhost:8086",
+        "timeout": "",
+        "rejectUnauthorized": true
+    },
+    {
+        "id": "mqtt_broker_local",
+        "type": "mqtt-broker",
+        "name": "Mosquitto Local",
+        "broker": "localhost",
+        "port": "1884",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthQos": "0",
+        "willQos": "0"
+    },
+    {
+        "id": "telegram_bot_config",
+        "type": "telegram bot",
+        "botname": "BotChiller",
+        "usernames": "",
+        "chatids": "***",
+        "baseapiurl": "",
+        "testenvironment": false,
+        "updatemode": "polling",
+        "pollinterval": "300",
+        "usesocks": false,
+        "sockshost": "",
+        "socksport": "1080",
+        "socksusername": "anonymous",
+        "sockspassword": "***",
+        "bothost": "",
+        "botpath": "",
+        "localbothost": "",
+        "localbotport": "8443",
+        "publicbotport": "8443",
+        "privatekey": "",
+        "certificate": "",
+        "useselfsignedcertificate": false,
+        "sslterminated": false,
+        "verboselogging": false
+    },
+    {
+        "id": "39eb4f54dd44b724",
+        "type": "influxdb",
+        "hostname": "127.0.0.1",
+        "port": 8086,
+        "protocol": "http",
+        "database": "chiller",
+        "name": "",
+        "usetls": false,
+        "tls": "",
+        "influxdbVersion": "1.x",
+        "url": "http://localhost:8086",
+        "timeout": 10,
+        "rejectUnauthorized": true
+    },
+    {
+        "id": "telegram_bot_estacion",
+        "type": "telegram bot",
+        "botname": "Estación Meteorológica",
+        "usernames": "",
+        "chatids": "***",
+        "baseapiurl": "",
+        "testenvironment": false,
+        "updatemode": "polling",
+        "addressfamily": "",
+        "pollinterval": "300",
+        "usesocks": false,
+        "sockshost": "",
+        "socksprotocol": "socks5",
+        "socksport": "1080",
+        "socksusername": "anonymous",
+        "sockspassword": "***",
+        "bothost": "",
+        "botpath": "",
+        "localbothost": "",
+        "localbotport": "8443",
+        "publicbotport": "8443",
+        "privatekey": "",
+        "certificate": "",
+        "useselfsignedcertificate": false,
+        "sslterminated": false,
+        "verboselogging": false
+    },
+    {
+        "id": "mqtt_in",
+        "type": "mqtt in",
+        "z": "tab_clima",
+        "name": "Entrada MQTT",
+        "topic": "casa/#",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "mqtt_local",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 80,
+        "y": 160,
+        "wires": [
+            [
+                "debug_msg",
+                "c0c93311982578db"
+            ]
+        ]
+    },
+    {
+        "id": "debug_msg",
+        "type": "debug",
+        "z": "tab_clima",
+        "name": "Ver Mensaje",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 290,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "func_influx",
+        "type": "function",
+        "z": "tab_clima",
+        "name": "Formato InfluxDB",
+        "func": "// 1. Validar que el payload existe\nlet p = msg.payload || {};\n\n// 2. Extraer la ubicación (Tag) dinámicamente según el sensor que publicó\nlet rawLoc = p.location ? p.location : \"desconocido\";\nlet locTag = String(rawLoc).trim().replace(/\\s+/g, \"_\");\n\n// 3. Función de seguridad anti-NaN\nfunction toNum(val) {\n    let parsed = parseFloat(val);\n    return isNaN(parsed) ? 0 : parsed;\n}\n\n// 4. Formato [ fields, tags ] con los nombres exactos del JSON de Mosquitto\nmsg.payload = [\n    {\n        temperature: toNum(p.temperature),\n        humidity: toNum(p.humidity),\n        pressure: toNum(p.pressure),\n        iaq: toNum(p.iaq),\n        iaq_accuracy: toNum(p.iaqAccuracy !== undefined ? p.iaqAccuracy : p.iaq_accuracy),\n        gas_resistance: toNum(p.gasResistance !== undefined ? p.gasResistance : p.gas_resistance)\n    },\n    {\n        location: locTag\n    }\n];\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 610,
+        "y": 320,
+        "wires": [
+            [
+                "influx_out"
+            ]
+        ]
+    },
+    {
+        "id": "influx_out",
+        "type": "influxdb out",
+        "z": "tab_clima",
+        "influxdb": "influx_local",
+        "name": "Guardar en BD",
+        "measurement": "clima",
+        "precision": "",
+        "retentionPolicy": "",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "organisation",
+        "bucket": "sensores",
+        "x": 820,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "func_gsheets",
+        "type": "function",
+        "z": "tab_clima",
+        "name": "Prep Google Sheets",
+        "func": "// El payload ya viene listo desde el nodo anterior.\n// Solo lo pasamos tal cual.\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 900,
+        "y": 200,
+        "wires": [
+            [
+                "http_gsheets"
+            ]
+        ]
+    },
+    {
+        "id": "http_gsheets",
+        "type": "http request",
+        "z": "tab_clima",
+        "name": "Enviar a Google",
+        "method": "GET",
+        "ret": "txt",
+        "paytoqs": "query",
+        "url": "https://script.google.com/macros/s/AKfycbwtQMWm_yljhpzch7BlaxKE9KK5WkPmgyIvHEIT5ngMkEJFJUeBWZjV8ap_ytY1YFI/exec",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 940,
+        "y": 140,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "dbbd19061e66cc62",
+        "type": "function",
+        "z": "tab_clima",
+        "name": "Prep ThingSpeak",
+        "func": "// Recuperamos la API Key que viene DENTRO del mensaje del ESP32\nvar dynamicKey = msg.payload.ts_api_key;\n\n// Validación de seguridad: Si no trae llave, no enviamos\nif (!dynamicKey || dynamicKey === \"\") {\n    node.warn(\"⚠️ Mensaje sin API Key de ThingSpeak. Ignorando.\");\n    return null; \n}\n\n// Mapeo para ThingSpeak\nmsg.payload = {\n    api_key: dynamicKey, // <--- Usamos la variable dinámica\n    field1: msg.payload.temperature,\n    field2: msg.payload.humidity,\n    field3: msg.payload.pressure,\n    field4: msg.payload.iaq\n    // Agrega más fields si quieres\n};\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 850,
+        "y": 380,
+        "wires": [
+            [
+                "3acb5f685655540d"
+            ]
+        ]
+    },
+    {
+        "id": "3acb5f685655540d",
+        "type": "http request",
+        "z": "tab_clima",
+        "name": "",
+        "method": "GET",
+        "ret": "txt",
+        "paytoqs": "query",
+        "url": "https://api.thingspeak.com/update",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 1050,
+        "y": 380,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "30ad64804c89d91c",
+        "type": "function",
+        "z": "tab_clima",
+        "name": "Acumulador Promedio",
+        "func": "// Acumula por dispositivo Y por la hora real del dato (fechaHora del ESP32).\n// Asi el backlog de un corte se agrupa en sus horas originales y no en la actual.\nvar devices = flow.get('devices') || {};\nvar p = msg.payload || {};\n\nif (p.temperature === undefined || !p.location) { return null; }\n\nfunction num(x){ var n = parseFloat(x); return isNaN(n) ? 0 : n; }\n\nfunction horaDe(v){\n    var s = '';\n    try { s = decodeURIComponent(String(v || '')); } catch(e) { s = String(v || ''); }\n    var m = s.match(/(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2})/);\n    if (m) { return m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':00'; }\n    var d = new Date();\n    return d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2) + ' ' + ('0'+d.getHours()).slice(-2) + ':00';\n}\n\nvar hora = horaDe(p.fechaHora);\nvar key = p.location + '|' + hora;\n\nif (!devices[key]) {\n    devices[key] = { location: p.location, hora: hora, count: 0, acc0: 0, backlog: 0,\n        s_temp:0, s_hum:0, s_press:0, s_iaq:0, s_static:0, s_co2:0, s_voc:0,\n        s_gas:0, s_gasP:0, s_rawT:0, s_rawH:0,\n        last_acc:0, last_stab:0, last_run:0 };\n}\nvar d = devices[key];\n\nd.s_temp  += num(p.temperature);\nd.s_hum   += num(p.humidity);\nd.s_press += num(p.pressure);\nd.s_iaq   += num(p.iaq);\nd.s_static+= num(p.staticIaq);\nd.s_co2   += num(p.co2Equivalent);\nd.s_voc   += num(p.breathVocEquivalent);\nd.s_gas   += num(p.gasResistance);\nd.s_gasP  += num(p.gasPercentage);\nd.s_rawT  += num(p.rawTemperature);\nd.s_rawH  += num(p.rawHumidity);\nd.count++;\nif (String(p.iaqAccuracy) === '0') { d.acc0++; }\nif (p.offline_flag === true) { d.backlog++; }\nd.last_acc = p.iaqAccuracy;\nd.last_stab = p.stabilizationStatus;\nd.last_run = p.runInStatus;\n\n// Autonomia: solo con las marcas de los propios registros offline (cada 10 min).\n// Los mensajes en vivo se intercalan con el backlog, asi que el corte se cierra\n// cuando pasan mas de 2 min sin nuevos registros offline (un solo aviso por corte).\nvar aut = flow.get('autonomia') || {};\nvar a = aut[p.location] || { inicio: 0, ultimo: 0, avisado: false, inicioTxt: '', finTxt: '' };\nvar t = new Date(hora.replace(' ', 'T') + ':00').getTime();\nvar msgTg = null;\nvar fmtHM = function(s){ return s.slice(8,10) + '/' + s.slice(5,7) + ' ' + s.slice(11,16); };\n\nif (p.offline_flag === true) {\n    if (!a.inicio) { a.inicio = t; a.inicioTxt = hora; a.avisado = false; }\n    if (!a.ultimo || t > a.ultimo) { a.ultimo = t; a.finTxt = hora; }\n} else if (a.inicio && !a.avisado && a.ultimo && (t - a.ultimo) > 120000) {\n    var horas = Math.round(((a.ultimo - a.inicio) / 3600000 + 10/60) * 10) / 10;\n    var chatId = (flow.get('pendienteEstacion') || {}).chatId || 6921079409;\n    msgTg = { payload: { type: 'message', chatId: chatId,\n        content: '\\uD83D\\uDD0B Autonom\\u00EDa ' + p.location + ': ' + horas + ' h sin corriente (' + fmtHM(a.inicioTxt) + ' \\u2192 ' + fmtHM(a.finTxt) + ')' } };\n    node.warn('Autonomia ' + p.location + ': ' + horas + ' h (' + a.inicioTxt + ' -> ' + a.finTxt + ')');\n    a.avisado = true; a.inicio = 0; a.ultimo = 0;\n}\n\naut[p.location] = a;\nflow.set('autonomia', aut);\nflow.set('devices', devices);\nreturn [null, msgTg];\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 640,
+        "y": 200,
+        "wires": [
+            [],
+            [
+                "tg_send_estacion"
+            ]
+        ]
+    },
+    {
+        "id": "d47f2e679fb160f2",
+        "type": "inject",
+        "z": "tab_clima",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "60",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 610,
+        "y": 260,
+        "wires": [
+            [
+                "89f8a121fb52f0d9"
+            ]
+        ]
+    },
+    {
+        "id": "89f8a121fb52f0d9",
+        "type": "function",
+        "z": "tab_clima",
+        "name": "Calcular y Resetear",
+        "func": "// Emite una fila por dispositivo y hora YA CERRADA (la hora en curso se queda\n// acumulando). Asi los datos del backlog conservan su hora real.\nvar devices = flow.get('devices') || {};\nvar keys = Object.keys(devices);\nif (keys.length === 0) { return null; }\n\nvar ahora = new Date();\nvar horaActual = ahora.getFullYear() + '-' + ('0' + (ahora.getMonth() + 1)).slice(-2) + '-' +\n                 ('0' + ahora.getDate()).slice(-2) + ' ' + ('0' + ahora.getHours()).slice(-2) + ':00';\n\nvar out = [];\nfunction fmt(v, n) { return (v / n).toFixed(2); }\n\nfor (var i = 0; i < keys.length; i++) {\n    var k = keys[i];\n    var d = devices[k];\n    if (d.hora >= horaActual) { continue; }   // hora en curso: se queda\n    if (d.count > 0) {\n        out.push({ payload: {\n            fechaHora: d.hora + ':00',\n            location: d.location,\n            temperature: fmt(d.s_temp, d.count),\n            humidity: fmt(d.s_hum, d.count),\n            pressure: fmt(d.s_press, d.count),\n            iaq: fmt(d.s_iaq, d.count),\n            staticIaq: fmt(d.s_static, d.count),\n            co2Equivalent: fmt(d.s_co2, d.count),\n            breathVocEquivalent: fmt(d.s_voc, d.count),\n            rawTemperature: fmt(d.s_rawT, d.count),\n            rawHumidity: fmt(d.s_rawH, d.count),\n            gasResistance: fmt(d.s_gas, d.count),\n            gasPercentage: fmt(d.s_gasP, d.count),\n            iaqAccuracy: d.last_acc,\n            stabilizationStatus: d.last_stab,\n            runInStatus: d.last_run,\n            samples: d.count,\n            accuracy0: d.acc0,\n            backlog: d.backlog > 0,\n            // el Apps Script solo respeta fechaHora si viene offline_flag\n            offline_flag: true\n        }});\n    }\n    delete devices[k];\n}\nflow.set('devices', devices);\n\nif (out.length === 0) { return null; }\nreturn [out];\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 830,
+        "y": 260,
+        "wires": [
+            [
+                "func_gsheets"
+            ]
+        ]
+    },
+    {
+        "id": "65ba964267c9d2a7",
+        "type": "function",
+        "z": "tab_clima",
+        "name": "Limitador por Dispositivo",
+        "func": "// Usamos el contexto del flujo para recordar cuándo pasó cada dispositivo\nvar lastSent = flow.get('ts_last_sent') || {};\n\n// Identificamos el dispositivo (por ubicación o ID)\nvar deviceKey = msg.payload.location || \"unknown\";\nvar now = Date.now();\n\n// Tiempo de espera en milisegundos (20 segundos)\nvar cooldown = 300000; \n\n// Verificamos si este dispositivo específico puede pasar\nif (!lastSent[deviceKey] || (now - lastSent[deviceKey] > cooldown)) {\n    \n    // ¡Luz Verde! Actualizamos su última hora de paso\n    lastSent[deviceKey] = now;\n    flow.set('ts_last_sent', lastSent);\n    \n    return msg; // Dejar pasar el mensaje\n}\n\n// ¡Luz Roja! Aún no han pasado 20s para ESTE dispositivo\nreturn null; // Bloquear mensaje",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 610,
+        "y": 380,
+        "wires": [
+            [
+                "dbbd19061e66cc62"
+            ]
+        ]
+    },
+    {
+        "id": "26c7068e4b2abdd2",
+        "type": "switch",
+        "z": "tab_clima",
+        "name": "Filtro Calibración",
+        "property": "payload.iaqAccuracy",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "neq",
+                "v": "0",
+                "vt": "str"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 330,
+        "y": 220,
+        "wires": [
+            [
+                "65ba964267c9d2a7",
+                "func_influx"
+            ]
+        ]
+    },
+    {
+        "id": "c0c93311982578db",
+        "type": "switch",
+        "z": "tab_clima",
+        "name": "Router Offline",
+        "property": "payload.offline_flag",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "null"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 320,
+        "y": 140,
+        "wires": [
+            [
+                "0a335699c76a70ee",
+                "30ad64804c89d91c"
+            ],
+            [
+                "26c7068e4b2abdd2",
+                "30ad64804c89d91c"
+            ]
+        ]
+    },
+    {
+        "id": "0a335699c76a70ee",
+        "type": "delay",
+        "z": "tab_clima",
+        "name": "",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "6",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 620,
+        "y": 140,
+        "wires": [
+            [
+                "http_gsheets"
+            ]
+        ]
+    },
+    {
+        "id": "c0ee02ed6dbf8e30",
+        "type": "inject",
+        "z": "tab_clima",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"location\":\"Pruebas\",\"device_id\":\"VIRTUAL_DEVICE\",\"ts_api_key\":\"TEST_KEY\",\"ts_channel\":0,\"fechaHora\":\"2025-12-11 12:00:00\",\"temperature\":25.5,\"humidity\":60,\"pressure\":1013.25,\"iaq\":100,\"iaqAccuracy\":3,\"staticIaq\":100,\"co2Equivalent\":800,\"breathVocEquivalent\":1.5,\"rawTemperature\":26,\"rawHumidity\":59.5,\"gasResistance\":50000,\"gasPercentage\":0,\"stabilizationStatus\":1,\"runInStatus\":0}",
+        "payloadType": "json",
+        "x": 810,
+        "y": 60,
+        "wires": [
+            [
+                "0a335699c76a70ee"
+            ]
+        ]
+    },
+    {
+        "id": "tg_send_estacion",
+        "type": "telegram sender",
+        "z": "tab_clima",
+        "name": "Enviar a Telegram (Estación)",
+        "bot": "telegram_bot_estacion",
+        "haserroroutput": false,
+        "outputs": 1,
+        "x": 980,
+        "y": 420,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "tg_cmd_input",
+        "type": "telegram command",
+        "z": "tab_clima",
+        "name": "Comandos Estación",
+        "command": "^\\/(ip|estado|clima|metricas|reiniciar|actualizar)(\\s+.*|)$",
+        "description": "",
+        "registercommand": false,
+        "language": "",
+        "scope": "default",
+        "bot": "telegram_bot_estacion",
+        "strict": false,
+        "hasresponse": true,
+        "useregex": true,
+        "removeregexcommand": false,
+        "outputs": 2,
+        "x": 220,
+        "y": 300,
+        "wires": [
+            [
+                "func_parse_cmd"
+            ],
+            []
+        ]
+    },
+    {
+        "id": "func_parse_cmd",
+        "type": "function",
+        "z": "tab_clima",
+        "name": "Parsear Comando",
+        "func": "var chatId = (msg.payload && msg.payload.chatId) ? msg.payload.chatId : '';\nvar c = (msg.payload && msg.payload.content !== undefined) ? String(msg.payload.content) : String(msg.payload || '');\nc = c.trim();\nvar m = /^\\/([a-zA-Z]+)\\s*(.*)$/.exec(c);\nif (!m) return null;\nvar cmd = m[1].toLowerCase();\nvar station = String(m[2]).trim().toLowerCase().replace(/\\s+/g, '_');\nvar valid = ['ip','estado','clima','metricas','reiniciar','actualizar'];\nif (valid.indexOf(cmd) === -1) {\n  return [null, { payload: { type: 'message', chatId: chatId, content: 'Comando desconocido: /'+cmd+'\\n\\nUsa /ip, /estado, /clima, /metricas, /reiniciar o /actualizar' } }];\n}\nvar broadcast = !station;\nflow.set('pendienteEstacion', { chatId: chatId, broadcast: broadcast });\nmsg.topic = broadcast ? 'estacion/all/comando' : 'estacion/' + station + '/comando';\nmsg.payload = cmd;\nreturn [msg, null];",
+        "outputs": 2,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 430,
+        "y": 300,
+        "wires": [
+            [
+                "mqtt_cmd_out"
+            ],
+            [
+                "tg_send_estacion"
+            ]
+        ]
+    },
+    {
+        "id": "mqtt_cmd_out",
+        "type": "mqtt out",
+        "z": "tab_clima",
+        "name": "Publicar Comando",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "broker": "mqtt_local",
+        "x": 620,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "mqtt_report_in",
+        "type": "mqtt in",
+        "z": "tab_clima",
+        "name": "Reportes Estación (+)",
+        "topic": "estacion/reporte/+",
+        "qos": "1",
+        "broker": "mqtt_local",
+        "inputs": 0,
+        "x": 180,
+        "y": 520,
+        "wires": [
+            [
+                "func_agrupar"
+            ]
+        ]
+    },
+    {
+        "id": "func_agrupar",
+        "type": "function",
+        "z": "tab_clima",
+        "name": "Agregar Respuestas (3s)",
+        "func": "var raw = String(msg.payload || '');\nvar j;\ntry { j = JSON.parse(raw); } catch (e) { return null; }\n\nvar pendiente = flow.get('pendienteEstacion') || null;\nif (!pendiente) return null;\n\n// LWT offline -> alerta\nif (j.status === 'offline') {\n  flow.set('pendienteEstacion', null);\n  var alerta = '⚠️ *Estación sin conexión*: ' + (j.ubicacion || 'desconocida');\n  return [null, { payload: { type: 'message', chatId: pendiente.chatId, content: alerta } }];\n}\n\n// Comando individual -> respuesta directa\nif (!pendiente.broadcast) {\n  flow.set('pendienteEstacion', null);\n  return [{ payload: { type: 'message', chatId: pendiente.chatId, content: JSON.stringify(j, null, 2) } }];\n}\n\n// Broadcast: ventana de agregacion de 3 s\nvar buff = context.get('buff') || [];\nbuff.push(j);\ncontext.set('buff', buff);\n\nif (!context.get('timerOn')) {\n  context.set('timerOn', true);\n  var chatIdTarget = pendiente.chatId;\n  setTimeout(function () {\n    var bb = context.get('buff') || [];\n    context.set('buff', []);\n    context.set('timerOn', false);\n    var lineas = bb.map(function (r) {\n      return '📍 ' + (r.ubicacion || '-') + '\\n' + JSON.stringify(r, null, 1);\n    });\n    var content = lineas.join('\\n\\n---\\n\\n');\n    node.send({ payload: { type: 'message', chatId: chatIdTarget, content: content } });\n    flow.set('pendienteEstacion', null);\n  }, 3000);\n}\nreturn null;",
+        "outputs": 2,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 460,
+        "y": 520,
+        "wires": [
+            [
+                "tg_send_estacion"
+            ],
+            [
+                "tg_send_estacion"
+            ]
+        ]
+    },
+    {
+        "id": "debug_tg_estacion",
+        "type": "debug",
+        "z": "tab_clima",
+        "name": "Ver Telegram Estación",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 980,
+        "y": 540,
+        "wires": []
+    },
+    {
+        "id": "ba0137c83e6c9b5b",
+        "type": "mqtt in",
+        "z": "26b0676430607f22",
+        "name": "Lectura Temp Entrada",
+        "topic": "laser/chiller/temp_in",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "mqtt_broker_local",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 200,
+        "wires": [
+            [
+                "db15868f59707eef",
+                "75f051e06a9650ed",
+                "logica_reanudacion_dual"
+            ]
+        ]
+    },
+    {
+        "id": "db15868f59707eef",
+        "type": "function",
+        "z": "26b0676430607f22",
+        "name": "a Número",
+        "func": "msg.payload = Number(msg.payload);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 200,
+        "wires": [
+            [
+                "60f42338de6ddd99"
+            ]
+        ]
+    },
+    {
+        "id": "60f42338de6ddd99",
+        "type": "influxdb out",
+        "z": "26b0676430607f22",
+        "influxdb": "influx_local",
+        "name": "Guardar Temp IN",
+        "measurement": "temp_in",
+        "precision": "",
+        "retentionPolicy": "",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "organisation",
+        "bucket": "bucket",
+        "x": 630,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "8df511a375b3eec6",
+        "type": "mqtt in",
+        "z": "26b0676430607f22",
+        "name": "Lectura Temp Salida",
+        "topic": "laser/chiller/temp_out",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "mqtt_broker_local",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 150,
+        "y": 280,
+        "wires": [
+            [
+                "d888d4661c6e989a",
+                "933f3239605641aa",
+                "091003de75a069e1",
+                "logica_reanudacion_dual"
+            ]
+        ]
+    },
+    {
+        "id": "933f3239605641aa",
+        "type": "function",
+        "z": "26b0676430607f22",
+        "name": "a Número",
+        "func": "msg.payload = Number(msg.payload);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 280,
+        "wires": [
+            [
+                "f0bf685458375582"
+            ]
+        ]
+    },
+    {
+        "id": "f0bf685458375582",
+        "type": "influxdb out",
+        "z": "26b0676430607f22",
+        "influxdb": "influx_local",
+        "name": "Guardar Temp OUT",
+        "measurement": "temp_out",
+        "precision": "",
+        "retentionPolicy": "",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "organisation",
+        "bucket": "bucket",
+        "x": 630,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "c6e2241c61915a02",
+        "type": "mqtt in",
+        "z": "26b0676430607f22",
+        "name": "Lectura Delta T",
+        "topic": "laser/chiller/delta",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "mqtt_broker_local",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 140,
+        "y": 360,
+        "wires": [
+            [
+                "130d896fef01624d"
+            ]
+        ]
+    },
+    {
+        "id": "130d896fef01624d",
+        "type": "function",
+        "z": "26b0676430607f22",
+        "name": "a Número",
+        "func": "msg.payload = Number(msg.payload);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 400,
+        "wires": [
+            [
+                "514be578c16dd86e",
+                "calc_watts_delta"
+            ]
+        ]
+    },
+    {
+        "id": "514be578c16dd86e",
+        "type": "influxdb out",
+        "z": "26b0676430607f22",
+        "influxdb": "influx_local",
+        "name": "Guardar Delta",
+        "measurement": "delta",
+        "precision": "",
+        "retentionPolicy": "",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "organisation",
+        "bucket": "bucket",
+        "x": 620,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "d888d4661c6e989a",
+        "type": "switch",
+        "z": "26b0676430607f22",
+        "name": "Temp >= 25°C",
+        "property": "payload",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "gte",
+                "v": "25",
+                "vt": "num"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 440,
+        "y": 240,
+        "wires": [
+            [
+                "343ac028788f798f"
+            ]
+        ]
+    },
+    {
+        "id": "343ac028788f798f",
+        "type": "delay",
+        "z": "26b0676430607f22",
+        "name": "1 mensaje / 5 min",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "minutes",
+        "rate": "1",
+        "nbRateUnits": "5",
+        "rateUnits": "minute",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 650,
+        "y": 240,
+        "wires": [
+            [
+                "dd09a445cafd23d1"
+            ]
+        ]
+    },
+    {
+        "id": "dd09a445cafd23d1",
+        "type": "template",
+        "z": "26b0676430607f22",
+        "name": "Formato Telegram",
+        "field": "payload",
+        "fieldType": "msg",
+        "format": "handlebars",
+        "syntax": "mustache",
+        "template": "{\n    \"chatId\": \"6921079409\",\n    \"type\": \"message\",\n    \"content\": \"⚠️ ALERTA CHILLER: {{payload}}\"\n}",
+        "output": "json",
+        "x": 890,
+        "y": 240,
+        "wires": [
+            [
+                "4f7eb934129de488",
+                "e17cb2735a58d9b2"
+            ]
+        ]
+    },
+    {
+        "id": "4f7eb934129de488",
+        "type": "debug",
+        "z": "26b0676430607f22",
+        "name": "Ver en Pantalla",
+        "active": true,
+        "tosidebar": true,
+        "console": true,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1050,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "e17cb2735a58d9b2",
+        "type": "telegram sender",
+        "z": "26b0676430607f22",
+        "name": "Enviar a Telegram",
+        "bot": "telegram_bot_config",
+        "haserroroutput": false,
+        "outputs": 1,
+        "x": 1110,
+        "y": 200,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "4377fc6374df5a53",
+        "type": "mqtt in",
+        "z": "26b0676430607f22",
+        "name": "",
+        "topic": "laser/chiller/logs",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "mqtt_broker_local",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 120,
+        "y": 460,
+        "wires": [
+            [
+                "8cd49ec73e6bacb3",
+                "9dfb4a4fa1861258",
+                "4f7eb934129de488"
+            ]
+        ]
+    },
+    {
+        "id": "8cd49ec73e6bacb3",
+        "type": "file",
+        "z": "26b0676430607f22",
+        "name": "",
+        "filename": "/home/pi/logs_chiller.txt",
+        "filenameType": "str",
+        "appendNewline": true,
+        "createDir": false,
+        "overwriteFile": "false",
+        "encoding": "none",
+        "x": 230,
+        "y": 600,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "9dfb4a4fa1861258",
+        "type": "switch",
+        "z": "26b0676430607f22",
+        "name": "",
+        "property": "payload",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "regex",
+                "v": "ERROR",
+                "vt": "str",
+                "case": false
+            },
+            {
+                "t": "gte",
+                "v": "24.7",
+                "vt": "num"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 570,
+        "y": 40,
+        "wires": [
+            [
+                "e17cb2735a58d9b2"
+            ],
+            [
+                "88a234eec8de4a8e"
+            ]
+        ]
+    },
+    {
+        "id": "88a234eec8de4a8e",
+        "type": "trigger",
+        "z": "26b0676430607f22",
+        "name": "",
+        "op1": "",
+        "op2": "0",
+        "op1type": "pay",
+        "op2type": "str",
+        "duration": "1",
+        "extend": false,
+        "overrideDelay": false,
+        "units": "min",
+        "reset": "",
+        "bytopic": "all",
+        "topic": "topic",
+        "outputs": 1,
+        "x": 570,
+        "y": 140,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "374a55e1c2c0abac",
+        "type": "http request",
+        "z": "26b0676430607f22",
+        "name": "",
+        "method": "GET",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "https://www.virtualsmarthome.xyz/url_routine_trigger/activate.php?trigger=bd73d088-548f-4603-a69e-0254013ca2f3&token=5119ad4a-4fc6-4b60-9128-c8f20e1d8c2d&response=json",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 1090,
+        "y": 320,
+        "wires": [
+            [
+                "3aaa4120bc523af9"
+            ]
+        ]
+    },
+    {
+        "id": "d0cacf0bfc0be6f2",
+        "type": "inject",
+        "z": "26b0676430607f22",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 860,
+        "y": 300,
+        "wires": [
+            [
+                "374a55e1c2c0abac"
+            ]
+        ]
+    },
+    {
+        "id": "3aaa4120bc523af9",
+        "type": "debug",
+        "z": "26b0676430607f22",
+        "name": "debug 1",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1260,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "fa5e9bce176aa38f",
+        "type": "switch",
+        "z": "26b0676430607f22",
+        "name": "Alerta",
+        "property": "payload",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "gte",
+                "v": "24.7",
+                "vt": "num"
+            },
+            {
+                "t": "lte",
+                "v": "24",
+                "vt": "num"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 410,
+        "y": 320,
+        "wires": [
+            [],
+            []
+        ]
+    },
+    {
+        "id": "4b8d8ce05d0c06a7",
+        "type": "trigger",
+        "z": "26b0676430607f22",
+        "name": "",
+        "op1": "",
+        "op2": "",
+        "op1type": "pay",
+        "op2type": "nul",
+        "duration": "5",
+        "extend": false,
+        "overrideDelay": false,
+        "units": "min",
+        "reset": "",
+        "bytopic": "all",
+        "topic": "topic",
+        "outputs": 1,
+        "x": 850,
+        "y": 360,
+        "wires": [
+            [
+                "374a55e1c2c0abac"
+            ]
+        ]
+    },
+    {
+        "id": "504fc7d41e389622",
+        "type": "change",
+        "z": "26b0676430607f22",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "estado_chiller",
+                "pt": "flow",
+                "to": "caliente",
+                "tot": "str"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 640,
+        "y": 320,
+        "wires": [
+            [
+                "4b8d8ce05d0c06a7"
+            ]
+        ]
+    },
+    {
+        "id": "2c6f55ca05f8d6a9",
+        "type": "switch",
+        "z": "26b0676430607f22",
+        "name": "",
+        "property": "estado_chiller",
+        "propertyType": "flow",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "caliente",
+                "vt": "str"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 590,
+        "y": 360,
+        "wires": [
+            [
+                "eba4e45e8ea66163"
+            ]
+        ]
+    },
+    {
+        "id": "4aadc8c47da863c7",
+        "type": "change",
+        "z": "26b0676430607f22",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "estado_chiller",
+                "pt": "flow",
+                "to": "frio",
+                "tot": "str"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 1000,
+        "y": 400,
+        "wires": [
+            [
+                "a8a9aa5c57b1547b"
+            ]
+        ]
+    },
+    {
+        "id": "a8a9aa5c57b1547b",
+        "type": "http request",
+        "z": "26b0676430607f22",
+        "name": "",
+        "method": "GET",
+        "ret": "obj",
+        "paytoqs": "ignore",
+        "url": "https://www.virtualsmarthome.xyz/url_routine_trigger/activate.php?trigger=83520040-68c5-4b3d-b6d4-d8a1926d69d2&token=0b3e3944-27c2-4c5e-950f-2564c35bcd1b&response=json",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 1230,
+        "y": 400,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "baab79039e48d863",
+        "type": "inject",
+        "z": "26b0676430607f22",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 1080,
+        "y": 360,
+        "wires": [
+            [
+                "a8a9aa5c57b1547b"
+            ]
+        ]
+    },
+    {
+        "id": "calc_watts_delta",
+        "type": "function",
+        "z": "26b0676430607f22",
+        "name": "Calcular Watts (Delta * 58.9)",
+        "func": "// Multiplicamos el Delta T por tu constante de flujo\nlet watts = msg.payload * 56.91;\n\n// Evitamos lecturas negativas si los sensores fluctúan en reposo\nif (watts < 0) {\n    watts = 0;\n}\n\n// Redondeamos a 2 decimales para que Influx/Grafana lo lean limpio\nmsg.payload = Number(watts.toFixed(2));\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 620,
+        "y": 680,
+        "wires": [
+            [
+                "influx_watts_out",
+                "debug_watts",
+                "338472acd720fa97"
+            ]
+        ]
+    },
+    {
+        "id": "influx_watts_out",
+        "type": "influxdb out",
+        "z": "26b0676430607f22",
+        "influxdb": "influx_local",
+        "name": "Guardar Watts Calor",
+        "measurement": "watts_disipados",
+        "precision": "",
+        "retentionPolicy": "",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "organisation",
+        "bucket": "bucket",
+        "x": 880,
+        "y": 620,
+        "wires": []
+    },
+    {
+        "id": "debug_watts",
+        "type": "debug",
+        "z": "26b0676430607f22",
+        "name": "Ver Watts",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": true,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "payload",
+        "statusType": "auto",
+        "x": 860,
+        "y": 720,
+        "wires": []
+    },
+    {
+        "id": "31c4863650942387",
+        "type": "inject",
+        "z": "26b0676430607f22",
+        "name": "Prueba",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "5",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 840,
+        "y": 560,
+        "wires": [
+            [
+                "4f1a11a6525120c2"
+            ]
+        ]
+    },
+    {
+        "id": "4f1a11a6525120c2",
+        "type": "function",
+        "z": "26b0676430607f22",
+        "name": "Simulador",
+        "func": "// Simulador de ciclo de trabajo (Corte vs Reposo)\nlet minutos = new Date().getMinutes();\nlet valor;\n\nif (minutos % 4 < 2) { \n    // Durante 2 minutos simula CORTE (Valores entre 280W y 330W)\n    valor = 280 + (Math.random() * 50);\n} else {\n    // Durante los siguientes 2 minutos simula REPOSO (Cerca de 0W)\n    valor = Math.random() * 5;\n}\n\nmsg.payload = Number(valor.toFixed(2));\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 980,
+        "y": 560,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "49e09f23d56c8604",
+        "type": "file",
+        "z": "26b0676430607f22",
+        "name": "",
+        "filename": "/home/pi/datos_Laser_18_06_26.csv",
+        "filenameType": "str",
+        "appendNewline": true,
+        "createDir": false,
+        "overwriteFile": "false",
+        "encoding": "none",
+        "x": 1130,
+        "y": 800,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "9347316d5839549c",
+        "type": "function",
+        "z": "26b0676430607f22",
+        "name": "function 1",
+        "func": "msg.payload = new Date().toISOString() + \",\" + msg.payload;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 800,
+        "y": 800,
+        "wires": [
+            [
+                "49e09f23d56c8604"
+            ]
+        ]
+    },
+    {
+        "id": "338472acd720fa97",
+        "type": "function",
+        "z": "26b0676430607f22",
+        "name": "function 3",
+        "func": "// Recuperamos las temperaturas de las variables de flujo (si las guardaste)\n// O simplemente pasamos los datos si vienen en el msg\nlet tempIn = flow.get(\"temp_entrada\") || 0;\nlet tempOut = flow.get(\"temp_salida\") || 0;\nlet delta = msg.payload; // Asumiendo que conectas esto después del cálculo de Delta\n\n// Formateamos la línea para el CSV\nmsg.payload = `${new Date().toISOString()},${tempIn},${tempOut},${delta}`;\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 680,
+        "y": 880,
+        "wires": [
+            [
+                "49e09f23d56c8604"
+            ]
+        ]
+    },
+    {
+        "id": "75f051e06a9650ed",
+        "type": "change",
+        "z": "26b0676430607f22",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "temp_entrada",
+                "pt": "flow",
+                "to": "payload",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 840,
+        "y": 40,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "091003de75a069e1",
+        "type": "change",
+        "z": "26b0676430607f22",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "temp_salida",
+                "pt": "flow",
+                "to": "payload",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 780,
+        "y": 100,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "logica_reanudacion_dual",
+        "type": "function",
+        "z": "26b0676430607f22",
+        "name": "Lógica Reanudación (Entrada/Salida)",
+        "func": "// Inicializar variables de contexto\nlet pausadoPorCalor = context.get('pausadoPorCalor') || false;\nlet Tin = context.get('Tin') || null;\nlet Tout = context.get('Tout') || null;\n\nlet limiteSeguridad = 24.9; // Límite máximo para el tubo (Tout)\nlet temperaturaReanudacion = 20.5; // Temperatura ideal del depósito (Tin)\n\n// Identificar qué sensor mandó el dato mediante el topic MQTT\nlet topic = msg.topic || \"\";\nif (topic.includes(\"in\")) {\n    Tin = Number(msg.payload);\n    context.set('Tin', Tin);\n} else if (topic.includes(\"out\")) {\n    Tout = Number(msg.payload);\n    context.set('Tout', Tout);\n}\n\n// Si no se tienen ambas lecturas en memoria, no se evalúa aún\nif (Tin === null || Tout === null) return null;\n\n// 1. LÓGICA DE ALERTA LÍMITE (Referencia: Temperatura de Salida)\nif (Tout >= limiteSeguridad && !pausadoPorCalor) {\n    pausadoPorCalor = true;\n    context.set('pausadoPorCalor', true);\n    return [ { payload: \"ALERTA: Tubo a \" + Tout + \"°C. Pausando trabajo.\" }, null ];\n}\n\n// 2. LÓGICA DE REANUDACIÓN (Referencia: Temperatura de Entrada)\nif (pausadoPorCalor) {\n    if (Tin <= temperaturaReanudacion) {\n        pausadoPorCalor = false;\n        context.set('pausadoPorCalor', false);\n        return [ null, { payload: \"SEGURO: Depósito a \" + Tin + \"°C. Puede continuar.\" } ];\n    }\n}\n\nreturn null;",
+        "outputs": 2,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 450,
+        "y": 500,
+        "wires": [
+            [
+                "504fc7d41e389622"
+            ],
+            [
+                "2c6f55ca05f8d6a9"
+            ]
+        ]
+    },
+    {
+        "id": "eba4e45e8ea66163",
+        "type": "trigger",
+        "z": "26b0676430607f22",
+        "name": "",
+        "op1": "",
+        "op2": "",
+        "op1type": "pay",
+        "op2type": "nul",
+        "duration": "5",
+        "extend": false,
+        "overrideDelay": false,
+        "units": "min",
+        "reset": "",
+        "bytopic": "all",
+        "topic": "topic",
+        "outputs": 1,
+        "x": 810,
+        "y": 400,
+        "wires": [
+            [
+                "4aadc8c47da863c7"
+            ]
+        ]
+    }
+]

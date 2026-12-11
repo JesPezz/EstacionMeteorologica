@@ -36,14 +36,15 @@ void enableWatchdog() {
 // (p.ej. instalada a mano o venida del canal BETA) veía que GitHub devolvía otra
 // versión distinta y se autodesactualizaba a la más antigua en cada arranque.
 static unsigned long claveVersion(const String& v) {
-    static const int factor[3] = {10000, 100, 1};
-    unsigned long clave = 0;
+    unsigned long campos[3] = {0, 0, 0};
     int campo = 0;
     bool digitos = false;
     for (size_t i = 0; i < v.length() && campo < 3; i++) {
         char c = v[i];
         if (c >= '0' && c <= '9') {
-            clave += (c - '0') * factor[campo];
+            // Acumula el campo completo: con (c - '0') suelto, "5.3.11" daba 1+1=2
+            // y salía MENOR que "5.3.8", así que el updater se autodesactualizaba.
+            campos[campo] = campos[campo] * 10 + (c - '0');
             digitos = true;
         } else if (c == '.' && digitos) {
             campo++;
@@ -51,7 +52,7 @@ static unsigned long claveVersion(const String& v) {
             break;  // sufijo "-MQTT" (o build "+3800"): fin de la versión
         }
     }
-    return clave;
+    return campos[0] * 1000000UL + campos[1] * 1000UL + campos[2];
 }
 
 // 🔹 Verificar nueva versión en GitHub Releases y devolver la URL de descarga

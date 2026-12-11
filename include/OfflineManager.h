@@ -16,4 +16,10 @@ void saveToBacklog(JsonDocument& doc);
 // Revisa si hay datos guardados y, si hay MQTT, los envía
 void processBacklog();
 
+// ¿Queda algo pendiente en el backlog? (un fichero por registro)
+bool hayBacklogPendiente();
+
+// Número de registros pendientes de enviar
+uint32_t backlogPendientes();
+
 #endif

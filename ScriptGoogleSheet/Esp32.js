@@ -22,7 +22,7 @@ function doGet(e) {
     if (!sheet) {
       return ContentService.createTextOutput("Error: No se pudo crear la hoja '" + sheet_name + "'.").setMimeType(ContentService.MimeType.TEXT);
     }
-    sheet.appendRow(["Fecha y Hora", "Temperatura", "Humedad", "Presión", "IAQ", "Precisión IAQ", "IAQ Estático", "CO2 Equivalente", "VOC Equivalente", "Temperatura Raw", "Humedad Raw", "Resistencia Gas", "Estab. Status", "Run-in Status", "Porcentaje Gas"]);
+    sheet.appendRow(["Fecha y Hora", "Temperatura", "Humedad", "Presión", "IAQ", "Precisión IAQ", "IAQ Estático", "CO2 Equivalente", "VOC Equivalente", "Temperatura Raw", "Humedad Raw", "Resistencia Gas", "Estab. Status", "Run-in Status", "Porcentaje Gas","Muestras","Accuracy0","Backlog"]);
   }
   
   // --- Lógica de Fecha Híbrida CORREGIDA ---
@@ -68,14 +68,18 @@ function doGet(e) {
   var rawTemperature = parseNumber(e.parameter.rawTemperature);
   var rawHumidity = parseNumber(e.parameter.rawHumidity);
   var gasResistance = parseNumber(e.parameter.gasResistance);
-  var stabStatus = parseNumber(e.parameter.stabStatus);
+  var stabStatus = parseNumber(e.parameter.stabilizationStatus || e.parameter.stabStatus);
   var runInStatus = parseNumber(e.parameter.runInStatus);
   var gasPercentage = e.parameter.gasPercentage || "";
+  var samples = parseNumber(e.parameter.samples);
+  var accuracy0 = parseNumber(e.parameter.accuracy0);
+  var isBacklog = String(e.parameter.backlog).toLowerCase() === "true";
 
   sheet.appendRow([
     fechaHora, 
     temperature, humidity, pressure, iaq, iaqAccuracy, staticIaq, co2Equivalent, breathVocEquivalent, 
-    rawTemperature, rawHumidity, gasResistance, stabStatus, runInStatus, gasPercentage
+    rawTemperature, rawHumidity, gasResistance, stabStatus, runInStatus, gasPercentage,
+    samples, accuracy0, isBacklog
   ]);
   
   return ContentService.createTextOutput("Datos recibidos. Offline: " + isOffline).setMimeType(ContentService.MimeType.TEXT);

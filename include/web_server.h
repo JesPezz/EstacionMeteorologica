@@ -9,7 +9,7 @@
 #include <freertos/semphr.h>
 
 extern SemaphoreHandle_t wifiMutex;
-AsyncWebServerResponse* prepareCORSResponse(AsyncWebServerRequest* request, int code, String contentType);
+AsyncWebServerResponse* prepareCORSResponse(AsyncWebServerRequest* request, int code, String contentType, const String& content);
 String getSensorJson();
 void startWebServer();
 bool isAuthenticated(AsyncWebServerRequest *request);

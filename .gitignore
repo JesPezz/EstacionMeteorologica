@@ -18,3 +18,9 @@ backups_config/
 .gitignore
 __pycache__/
 *.pyc
+# artefactos de build y copias
+*.bin
+*.bak-*
+
+# copia de respaldo del flujo Node-RED (sin credenciales)
+!/nodered/flows.json

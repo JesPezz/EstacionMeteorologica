@@ -4,6 +4,9 @@
 #include <WiFi.h>
 #include <Adafruit_NeoPixel.h>
 #include "MQTTManager.h"
+#include "config.h"
+#include "notifications.h"
+#include "TimeManager.h"
 
 // INA219 con shunt de 0,1 Ω en el positivo de la célula.
 #define INA219_ADDR   0x40
@@ -20,6 +23,35 @@ static bool inaOk = false;
 static float batVolts = NAN;
 static float batAmps = NAN;
 static uint32_t lastColor = 0xFFFFFFFF;
+static uint8_t brilloActual = 0;
+static bool otaAviso = false;
+
+// Corte de red deducido del signo de la corriente del shunt.
+// shortcut: con la célula llena y el USB puesto la corriente es ~0; se resuelve por
+// el voltaje de flotación (>4,12 V) y, si sigue sin decidir, se mantiene el último estado.
+static bool mainsOk = true;
+static bool mainsInicializado = false;
+
+static void fijarRed(bool ok) {
+    if (!mainsInicializado) {          // primera medida tras arrancar: sin avisar
+        mainsInicializado = true;
+        mainsOk = ok;
+        return;
+    }
+    if (ok == mainsOk) return;
+    mainsOk = ok;
+    WiFi.setSleep(!ok);   // ahorro: modem sleep mientras se tira de batería
+    String hora = getFormattedDateTime();
+    if (ok) {
+        Serial.println("🔌 Red eléctrica restablecida.");
+        writeLog("🔌 Red eléctrica restablecida a las " + hora);
+        sendTelegramMessage("🔌 Recamara: red eléctrica restablecida.", config);
+    } else {
+        Serial.println("🔋 Corte de energía: funcionando a batería.");
+        writeLog("🔋 Corte de energía a las " + hora + " — funcionando a batería");
+        sendTelegramMessage("🔋 Recamara: corte de energía, funcionando a batería.", config);
+    }
+}
 
 static bool inaRead(uint8_t reg, uint16_t &val) {
     Wire.beginTransmission(INA219_ADDR);
@@ -30,30 +62,89 @@ static bool inaRead(uint8_t reg, uint16_t &val) {
     return true;
 }
 
-static void setColor(uint8_t r, uint8_t g, uint8_t b) {
+// El LED ya no queda encendido: da un latido suave de 3 s cada 30 s con el color
+// de estado. Fijo molestaba de noche y gastaba ~5 mA de forma permanente.
+#define LATIDO_MS      3000
+#define LATIDO_PERIODO 30000
+#define LATIDO_BRILLO  60
+
+static void pintar(uint8_t r, uint8_t g, uint8_t b, uint8_t brillo) {
     uint32_t c = pixel.Color(r, g, b);
-    if (c == lastColor) return;
+    if (c == lastColor && brillo == brilloActual) return;
     lastColor = c;
+    brilloActual = brillo;
+    pixel.setBrightness(brillo);
     pixel.setPixelColor(0, c);
     pixel.show();
 }
 
-void setupPowerMonitor() {
-    pixel.begin();
-    pixel.setBrightness(60);   // no deslumbar de noche
-    pixel.clear();
-    pixel.show();
+static void animarLed() {
+    static unsigned long ultimoTick = 0;
+    static unsigned long latidoInicio = 0;
+    if (millis() - ultimoTick < 40) return;   // ~25 fps, sin bloquear el bucle
+    ultimoTick = millis();
 
+    // Sin red eléctrica: lámpara de emergencia, blanco fijo a plena potencia.
+    if (!mainsOk) {
+        pintar(255, 255, 255, 255);
+        return;
+    }
+
+    // OTA: azul pulsante rápido mientras se escribe el firmware.
+    if (otaAviso) {
+        uint32_t fase = millis() % 800;
+        uint8_t b = (fase < 400) ? (uint8_t)(255 - fase * 255 / 400)
+                                 : (uint8_t)((fase - 400) * 255 / 400);
+        pintar(0, 80, 255, b);
+        return;
+    }
+
+    // Color de estado: rojo sin WiFi, ámbar sin MQTT, naranja batería baja, verde OK.
+    uint8_t r = 0, g = 0, b = 0;
+    if (WiFi.status() != WL_CONNECTED)            r = 255;
+    else if (!mqttClient.connected())             { r = 255; g = 160; }
+    else if (!isnan(batVolts) && batVolts < 3.4f) { r = 255; g = 90; }
+    else                                          g = 255;
+
+    if (latidoInicio == 0) latidoInicio = millis();
+    uint32_t fase = millis() - latidoInicio;
+    if (fase >= LATIDO_PERIODO) { latidoInicio = millis(); fase = 0; }
+
+    if (fase < LATIDO_MS) {
+        float t = (float)fase / LATIDO_MS;                  // 0→1 dentro del latido
+        uint8_t brillo = (uint8_t)(LATIDO_BRILLO * (1.0f - fabsf(2.0f * t - 1.0f)));
+        pintar(r, g, b, brillo);
+    } else {
+        pintar(0, 0, 0, 0);                                 // apagado el resto del periodo
+    }
+}
+
+void ledAvisoOta(bool activo) {
+    otaAviso = activo;
+    if (!activo) lastColor = 0xFFFFFFFF;   // fuerza repintar al volver al latido
+}
+
+static bool inaInit() {
     Wire.beginTransmission(INA219_ADDR);
     Wire.write((uint8_t)0x00);            // registro de configuración
     Wire.write((uint8_t)(INA219_CONFIG >> 8));
     Wire.write((uint8_t)(INA219_CONFIG & 0xFF));
-    inaOk = (Wire.endTransmission() == 0);
+    return Wire.endTransmission() == 0;
+}
+
+void setupPowerMonitor() {
+    pixel.begin();
+    pixel.clear();
+    pixel.show();
+
+    inaOk = inaInit();
 
     if (!inaOk) {
         Serial.println("⚠️ INA219 no detectado en 0x40 (sin lectura de batería).");
+        writeLog("⚠️ INA219 no detectado en 0x40");
     } else {
         Serial.println("✅ INA219 detectado en 0x40.");
+        writeLog("✅ INA219 detectado en 0x40");
         uint16_t bus;
         if (inaRead(INA219_REG_BUS, bus)) {
             Serial.printf("🔋 Voltaje de batería: %.2f V\n", (bus >> 3) * 0.004f);
@@ -62,26 +153,42 @@ void setupPowerMonitor() {
 }
 
 void loopPowerMonitor() {
+    animarLed();
+
     static unsigned long lastRead = 0;
+    static unsigned long lastRetry = 0;
     if (millis() - lastRead < 500) return;
     lastRead = millis();
+
+    if (!inaOk) {
+        // reintento cada 5 s: el módulo puede aparecer después de arrancar
+        if (millis() - lastRetry > 5000) {
+            lastRetry = millis();
+            if (inaInit()) {
+                inaOk = true;
+                Serial.println("✅ INA219 reconectado en 0x40.");
+                writeLog("✅ INA219 reconectado en 0x40");
+            }
+        }
+    }
 
     if (inaOk) {
         uint16_t bus, shunt;
         if (inaRead(INA219_REG_BUS, bus) && inaRead(INA219_REG_SHUNT, shunt)) {
             batVolts = (bus >> 3) * 0.004f;                 // LSB 4 mV
             batAmps  = (int16_t)shunt * (10e-6f / SHUNT_OHMS); // LSB 10 µV
+
+            // Corriente negativa = cargando (hay red); positiva = tira de la célula.
+            if (batAmps < -0.02f)      fijarRed(true);
+            else if (batAmps > 0.02f)  fijarRed(false);
+            else if (batVolts > 4.12f) fijarRed(true);   // célula llena: cargador en flotación
         } else {
-            inaOk = false;   // se reintenta en el siguiente arranque
+            inaOk = false;
+            batVolts = NAN;
             Serial.println("⚠️ INA219 dejó de responder.");
+            writeLog("⚠️ INA219 dejó de responder");
         }
     }
-
-    // Color: rojo sin WiFi, ámbar sin MQTT, naranja batería baja, verde todo OK
-    if (WiFi.status() != WL_CONNECTED)            setColor(120, 0, 0);
-    else if (!mqttClient.connected())             setColor(120, 90, 0);
-    else if (!isnan(batVolts) && batVolts < 3.4f) setColor(120, 45, 0);
-    else                                          setColor(0, 120, 0);
 }
 
 bool getBatterySnapshot(float &volts, float &amps) {
@@ -89,4 +196,8 @@ bool getBatterySnapshot(float &volts, float &amps) {
     volts = batVolts;
     amps = batAmps;
     return true;
+}
+
+bool isMainsOk() {
+    return mainsOk;
 }

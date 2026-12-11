@@ -135,6 +135,14 @@
                     <span class="sensor-value"><span id="battery_display">--</span></span>
                     <span class="sensor-label">Batería</span>
                 </div>
+                <div class="sensor-box">
+                    <span class="sensor-value"><span id="battery_current">--</span> A</span>
+                    <span class="sensor-label">Corriente</span>
+                </div>
+                <div class="sensor-box">
+                    <span class="sensor-value"><span id="battery_power">--</span> W</span>
+                    <span class="sensor-label">Potencia</span>
+                </div>
             </div>
             <div class="status-version">
                 Versión: <span id="version">--</span>
@@ -427,6 +435,19 @@
             // Mostrar estado/voltaje de batería con checks de existencia
             try {
                 const display = document.getElementById('battery_display');
+                    // Porcentaje aproximado de Li-ion 18650 por voltaje en reposo
+                    const socLiIon = (v) => {
+                        const t = [[4.20,100],[4.10,90],[4.00,80],[3.92,70],[3.85,60],[3.79,50],[3.73,40],[3.68,30],[3.62,20],[3.50,10],[3.30,5],[3.00,0]];
+                        if (v >= t[0][0]) return 100;
+                        for (let i = 1; i < t.length; i++) {
+                            if (v >= t[i][0]) {
+                                const a = t[i-1], b = t[i];
+                                return Math.round(b[1] + (v - b[0]) * (a[1] - b[1]) / (a[0] - b[0]));
+                            }
+                        }
+                        return 0;
+                    };
+                    
                 if (display) {
                     const battStatus = (typeof data.battery_status === 'string') ? data.battery_status : 'unknown';
                     const battVolt = (data.battery_voltage !== undefined && data.battery_voltage !== null) ? parseFloat(data.battery_voltage) : NaN;
@@ -435,10 +456,10 @@
                         display.innerText = 'Ausente';
                         display.style.color = 'var(--error)';
                     } else if (battStatus === 'undervoltage') {
-                        display.innerText = (!isNaN(battVolt) ? battVolt.toFixed(2) : '--') + ' V (Baja)';
+                        display.innerText = !isNaN(battVolt) ? socLiIon(battVolt) + ' % (' + battVolt.toFixed(2) + ' V) Baja' : '-- (Baja)';
                         display.style.color = 'var(--error)';
                     } else if (battStatus === 'ok') {
-                        display.innerText = !isNaN(battVolt) ? battVolt.toFixed(2) + ' V' : '--';
+                        display.innerText = !isNaN(battVolt) ? socLiIon(battVolt) + ' % (' + battVolt.toFixed(2) + ' V)' : '--';
                         display.style.color = 'var(--primary)';
                     } else {
                         display.innerText = '--';
@@ -446,6 +467,9 @@
                     }
                 }
             } catch (e) { console.warn('Error mostrando batería', e); }
+
+            setText('battery_current', (typeof data.battery_current === 'number') ? data.battery_current.toFixed(3) : '--');
+            setText('battery_power', (typeof data.battery_power === 'number') ? data.battery_power.toFixed(2) : '--');
 
         } catch (err) {
             console.error('updateSensorData error', err);

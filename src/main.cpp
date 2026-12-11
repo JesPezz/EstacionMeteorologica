@@ -5,6 +5,7 @@
 #include <Preferences.h>
 #include <time.h>
 #include <EEPROM.h>
+#include <esp_ota_ops.h>
 #include <vector>
 #include <ThingSpeak.h>
 #include "config.h"
@@ -42,6 +43,10 @@ void setup() {
   
   EEPROM.begin(BSEC_MAX_STATE_BLOB_SIZE + 1);
   Serial.begin(115200);
+
+  // 🛡️ Sin esto el bootloader devuelve la placa al firmware anterior en el primer
+  // reinicio tras un OTA (la app queda en PENDING_VERIFY) y los parches no se aplican.
+  esp_ota_mark_app_valid_cancel_rollback();
 
   // Inicializaciones RTOS críticas: asegurar mutex/colas antes de cualquier tarea/callback
   initSensorMutex();
@@ -235,13 +240,69 @@ syncClock();
     0               // Núcleo (evitar core donde corre AsyncTCP)
 );
   
-  xTimerStart(sseTimer, 0);
+  // SSE desactivado a propósito: index.html ya consulta /sensor_data cada 5 s.
+  // La cola de AsyncEventSource retenía ~1,7 KB cada 5 s mientras el cliente no
+  // drenaba (pestaña en segundo plano), y eso agotaba el heap hasta el panic.
+  // xTimerStart(sseTimer, 0);
             
+}
+
+// ── Modo batería ─────────────────────────────────────────────────────────────
+// Sin red eléctrica no hay nada que transmitir: se apaga el WiFi (lo que más
+// consume) y se enciende 90 s cada hora para vaciar el backlog acumulado.
+static bool wifiModoBateria = false;
+static unsigned long corteDesde = 0;        // 0 = sin corte en curso
+static String ssidBateria, passBateria;
+
+static void guardarCredencialesBateria() {
+    String actual = WiFi.SSID();
+    for (const auto& net : config.savedNetworks) {
+        if (actual.length() && actual == net.ssid) {
+            ssidBateria = net.ssid;
+            passBateria = net.password;
+            return;
+        }
+    }
+    if (!config.savedNetworks.empty()) {          // aún no conectado: usar la primera
+        ssidBateria = config.savedNetworks[0].ssid;
+        passBateria = config.savedNetworks[0].password;
+    }
+}
+
+static void gestionarModoBateria() {
+    const unsigned long GRACIA_MS = 180000UL;   // 3 min: un desenchufe rápido no cuenta
+
+    if (isMainsOk()) {
+        if (wifiModoBateria) {
+            WiFi.mode(WIFI_STA);
+            if (ssidBateria.length()) WiFi.begin(ssidBateria.c_str(), passBateria.c_str());
+            wifiModoBateria = false;
+            corteDesde = 0;
+            writeLog("🔌 Red restablecida: WiFi reactivado.");
+        }
+        return;
+    }
+
+    if (corteDesde == 0) { corteDesde = millis(); return; }
+    if (wifiModoBateria) return;
+    if (millis() - corteDesde < GRACIA_MS) return;
+
+    // 🔋 Sin corriente no hay router: encender el WiFi cada hora solo gastaba batería
+    // sin poder publicar nada. Se apaga hasta que vuelva la luz; mientras, el backlog
+    // guarda las lecturas y processBacklog() las vuelca al reconectar.
+    guardarCredencialesBateria();
+    mqttClient.disconnect();
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    wifiModoBateria = true;
+    Serial.println("🔋 Modo batería: WiFi apagado.");
+    writeLog("🔋 Modo batería: WiFi apagado hasta que vuelva la corriente.");
 }
 
 void loop() {
   // 1. MANTENIMIENTO DEL SISTEMA
-  checkWiFiConnection(); 
+  // En modo batería el WiFi está apagado a propósito: no intentar reconectar.
+  if (!wifiModoBateria) checkWiFiConnection();
 
   // ✅ Confirmar imagen OTA pendiente en cuanto haya WiFi (unidades con asociación WiFi lenta)
   static bool otaConfirmed = false;
@@ -276,6 +337,7 @@ void loop() {
   // Chequeo de voltaje periódicamente (nuevo)
   checkVoltage();
   loopPowerMonitor();
+  gestionarModoBateria();
   
   // 🧠 Monitoreo periódico de memoria para diagnosticar fugas/fragmentación (cada ~30 seg)
   static unsigned long lastHeapLog = 0;
@@ -290,7 +352,7 @@ void loop() {
   // 🛡️ Watchdog de heap: si cae bajo el umbral crítico, el WiFi ya no puede reinicializarse
   // (esp_wifi_init falla con ESP_ERR_NO_MEM) y el dispositivo quedaría atrapado sin red.
   // Reinicio preventivo para recuperar memoria antes del punto de no retorno.
-  const size_t HEAP_CRITICAL_THRESHOLD = 45000;
+  const size_t HEAP_CRITICAL_THRESHOLD = 55000;
   if (ESP.getFreeHeap() < HEAP_CRITICAL_THRESHOLD) {
       Serial.printf("🛡️ HEAP CRÍTICO (%u bytes). Reiniciando para recuperar memoria...\n", ESP.getFreeHeap());
       writeLog("🛡️ HEAP CRÍTICO: " + String(ESP.getFreeHeap()) + " bytes. Reiniciando dispositivo.");
@@ -343,11 +405,25 @@ void loop() {
   if (WiFi.status() == WL_CONNECTED && mqttClient.connected()) {
       // Broker vivo: reiniciar el contador del watchdog de broker
       brokerDownSince = 0;
+
+      // ♻️ MQTT zombie: connected() sigue en true pero el socket está muerto y los
+      // paquetes se acumulan en la cola de salida (~1 KB cada uno) hasta agotar el
+      // heap. Con la conexión "viva" el ping nunca vence, así que se detecta por heap.
+      if (ESP.getFreeHeap() < 95000) {
+          static unsigned long lastQueueReset = 0;
+          if (millis() - lastQueueReset > 120000) {
+              lastQueueReset = millis();
+              writeLog("♻️ Heap bajo (" + String(ESP.getFreeHeap()) + "): vaciando cola MQTT y reconectando.");
+              mqttClient.disconnect(true);
+              mqttClient.clearQueue();
+          }
+      }
       
       // A1. Envío en Tiempo Real
       if (nuevosDatos) {
           static unsigned long lastPublish = 0;
-          if (millis() - lastPublish >= 3000) {
+          // A batería se publica cada 60 s (el WiFi es lo que más gasta); con red, cada 3 s.
+          if (millis() - lastPublish >= (isMainsOk() ? 3000UL : 60000UL)) {
               publishSensorData(); 
               lastPublish = millis();
               Serial.println("✅ Datos enviados en tiempo real.");
@@ -357,7 +433,7 @@ void loop() {
       // A2. Recuperación de Backlog (por lotes, hasta vaciarlo por completo)
       // Se dispara si hay un /backlog.txt nuevo (post-caída) o un lote pendiente
       // sin terminar en /backlog_proc.txt (resto de una llamada anterior).
-      if (SPIFFS.exists(BACKLOG_FILE) || SPIFFS.exists(BACKLOG_PROC_FILE)) {
+      if (hayBacklogPendiente()) {
           // Espera aleatoria solo la primera vez tras detectar el backlog
           if (!backlogReady && backlogWaitTime == 0) {
               long wait = random(5000, 20000);
@@ -372,12 +448,13 @@ void loop() {
               // Si quedó un lote pendiente (resto en /backlog_proc.txt), reprogramar la
               // próxima llamada en 2 s para seguir drenando el backlog hasta vaciarlo.
               // Al terminar, processBacklog() borra /backlog_proc.txt y se resetea.
-              if (SPIFFS.exists(BACKLOG_PROC_FILE)) {
+              if (hayBacklogPendiente()) {
                   backlogWaitTime = millis() + 2000;
                   backlogReady = true;
               } else {
                   backlogWaitTime = 0;
                   backlogReady = false;
+                  writeLog("✅ Backlog vaciado.");
               }
           }
       }
@@ -411,10 +488,23 @@ void loop() {
       // B1. Guardar Respaldo
       // 🏭 Cadencia de respaldo de 1 hora para no saturar la memoria SPIFFS; la primera
       // escritura se realiza inmediatamente al entrar en offline.
-      const unsigned long OFFLINE_SAVE_INTERVAL_MS = 3600000; // 1h
+      // 10 min: ~1.100 registros caben en SPIFFS (~800 KB) y la batería dura ~5 días,
+      // así que el backlog nunca se llena antes de quedarse sin energía.
+      // 🛡️ Si la célula está muy baja dejamos de escribir: un corte a mitad de
+      // escritura corrompía SPIFFS y se perdía TODO el backlog (2026-12-10).
+      float vbatAhora = getMeasuredVoltage();
+      static bool avisoBateriaBaja = false;
+      bool bateriaBaja = (vbatAhora > 0.5f && vbatAhora < 3.4f);
+      if (bateriaBaja && !avisoBateriaBaja) {
+          avisoBateriaBaja = true;
+          writeLog("🔋 Batería baja (" + String(vbatAhora, 2) + " V): dejo de escribir en SPIFFS para no corromperlo.");
+      } else if (!bateriaBaja) {
+          avisoBateriaBaja = false;
+      }
+      const unsigned long OFFLINE_SAVE_INTERVAL_MS = 600000; // 10 min
       static unsigned long lastOfflineSave = 0;
 
-      if (nuevosDatos && ((lastOfflineSave == 0) || (millis() - lastOfflineSave >= OFFLINE_SAVE_INTERVAL_MS))) {
+      if (nuevosDatos && !bateriaBaja && ((lastOfflineSave == 0) || (millis() - lastOfflineSave >= OFFLINE_SAVE_INTERVAL_MS))) {
           lastOfflineSave = millis();
 
           Serial.println("⏱️ Intervalo offline cumplido. Guardando respaldo...");

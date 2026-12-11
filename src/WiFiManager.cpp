@@ -14,7 +14,7 @@ unsigned long lastConnectionAttempt = 0;
 const int maxConnectionAttempts = 5;  // 5 intentos
 const int connectionAttemptDelay = 15000; // 15 segundos entre intentos
 const int apModeTimeout = 180000; // 3 minutos (para salir del modo AP)
-const int MIN_RSSI = -70; // dBm mínimo para considerar conexión estable
+const int MIN_RSSI = -80; // dBm mínimo para considerar conexión estable (-70 desconectaba un enlace que funciona)
 const int RSSI_MONITOR_INTERVAL_MS = 60000; // Revisar RSSI cada 60s
 
 
@@ -26,6 +26,9 @@ bool connectWithRetries(const char* ssid, const char* password) {
         WiFi.disconnect(true);
         delay(100);
         WiFi.mode(WIFI_STA);
+        // 🛡️ TX a 8,5 dBm: a 19,5 dBm el pico de la radio (~240 mA) tumbaba la
+        // alimentación al arrancar y la placa entraba en bucle de reinicios POWERON.
+        WiFi.setTxPower(WIFI_POWER_8_5dBm);
         WiFi.begin(ssid, password);
         
         unsigned long startTime = millis();
@@ -58,15 +61,23 @@ void WiFiManager::scanNetworks(std::vector<WiFiNetwork>& networks) {
         return;
     }
 
+    // 🛡️ El escaneo exige la radio en modo STA: al arrancar está en WIFI_OFF y
+    // esp_wifi_scan_start devuelve -2, así que la lista de redes salía siempre vacía.
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+    delay(150);
+
     // Iniciar escaneo asíncrono (no bloqueante)
     int scanStarted = WiFi.scanNetworks(true, false);
-    if (scanStarted < 0) {
+    // -1 = WIFI_SCAN_RUNNING (arrancó bien); -2 = WIFI_SCAN_FAILED (no arrancó).
+    if (scanStarted == WIFI_SCAN_FAILED) {
         // Si no se pudo iniciar el escaneo, intentar modo síncrono como fallback
         Serial.println("⚠️ No se pudo iniciar escaneo asíncrono, intentando escaneo síncrono...");
         int numNetworks = WiFi.scanNetworks();
         if (numNetworks <= 0) {
             Serial.println("❌ Error al escanear redes WiFi (síncrono)");
-            writeLog("❌ Error al escanear redes WiFi (síncrono)");
+            writeLog("❌ Error al escanear redes WiFi (síncrono), código: " + String(numNetworks));
             return;
         }
         for (int i = 0; i < numNetworks; ++i) {
@@ -86,7 +97,7 @@ void WiFiManager::scanNetworks(std::vector<WiFiNetwork>& networks) {
     int numNetworks = -2;
     while (millis() - start < 10000) { // 10s timeout
         numNetworks = WiFi.scanComplete();
-        if (numNetworks != -2) break; // -2 => still in progress
+        if (numNetworks != WIFI_SCAN_RUNNING) break; // -1 => sigue en curso
         delay(200);
     }
 
@@ -202,7 +213,12 @@ bool connectToBestWiFi() {
             if (strcmp(saved.ssid, net.ssid) == 0) { found = true; break; }
         }
         if (!found) {
-            prioritizedNetworks.push_back(saved);
+            // 🛡️ Red guardada que ya no existe: con RSSI 0 se ordenaba la PRIMERA
+            // (0 dBm parece la mejor señal) y gastaba ~100 s intentándola; con la
+            // ventana de sincronización de 90 s nunca llegaba a conectar a la buena.
+            WiFiNetwork fantasma = saved;
+            fantasma.rssi = -127;
+            prioritizedNetworks.push_back(fantasma);
         }
     }
 
@@ -262,6 +278,8 @@ void startAPMode() {
     WiFi.disconnect(true);
     delay(100);
     WiFi.setSleep(false); // Desactivar modem sleep para repetidores
+    // 🛡️ Mismo TX reducido que en connectWithRetries: cubre también el escaneo previo.
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
 
     // 1. Verificar si hay redes guardadas
     std::vector<WiFiNetwork> savedNetworks;

@@ -2,6 +2,119 @@
 
 All notable changes to this project are documented in this file.
 
+## v5.3.19-MQTT - 2026-12-10
+
+- **Corregido: al agotarse la bateria se perdia TODO el backlog.** Un solo fichero con append (`/backlog.txt`) quedaba inconsistente si la energia se cortaba a mitad de escritura: en la prueba del 9-10 dic se descartaron 78 registros (unas 13 h) y tambien se perdio `/error.log`. Ahora cada lectura es un **fichero propio** `/bl_NNNNNN.txt`: un corte solo puede perder el ultimo, y los registros corruptos se descartan de uno en uno.
+- **Agregado: guarda de bajo voltaje.** Por debajo de **3,4 V** el firmware deja de escribir en SPIFFS (con aviso en el log) para que la placa pueda morir con el sistema de ficheros consistente.
+- **Agregado:** `hayBacklogPendiente()` y `backlogPendientes()` en `OfflineManager`.
+- **Cambiado: version** a `v5.3.19-MQTT`.
+
+## v5.3.18-MQTT - 2026-12-09
+
+- **Cambiado: la web muestra la batería en porcentaje** (`85 % (4.06 V)`) en lugar de solo el voltaje, con tabla de descarga típica de Li-ion 18650 e interpolación por tramos. En `undervoltage` se añade `Baja` y se mantiene el color de error; `absent` sigue como «Ausente».
+- **Cambiado: versión** a `v5.3.18-MQTT`.
+
+## v5.3.17-MQTT - 2026-12-09
+
+- **Cambiado: el respaldo offline pasa de 1 lectura/hora a 1 cada 10 minutos** (`OFFLINE_SAVE_INTERVAL_MS` 3600000 → 600000). En SPIFFS caben ~1.100 registros de ~700 B (~800 KB), así que a 10 min hay cobertura para ~7 días, más que la autonomía real de la batería (~5 días a 20-25 mA): el backlog no se llena antes de que se agote la energía.
+- **Cambiado: versión** a `v5.3.17-MQTT`.
+
+## v5.3.16-MQTT - 2026-12-09
+
+- **Cambiado: en un corte de energía el WiFi ya no se enciende cada hora.** No tiene sentido: si falta la corriente, el router también está apagado, así que las ventanas de 90 s por hora solo gastaban batería sin poder publicar ni consultar nada. Ahora el WiFi se apaga hasta que vuelva la corriente y solo el backlog guarda lecturas; al restablecerse `isMainsOk()`, `processBacklog()` vuelca todo lo acumulado.
+- Se eliminan `VENTANA_MS`, `PERIODO_MS`, `proximaVentana` y `ventanaFin`.
+- **Cambiado: versión** a `v5.3.16-MQTT`.
+
+## v5.3.15-MQTT - 2026-12-09
+
+- **Corregido: el modo batería no sincronizaba nunca porque intentaba primero una red WiFi que ya no existe.** Las redes guardadas que no aparecen en el escaneo se añadían con `rssi = 0`, y al ordenar de mayor a menor señal quedaban las primeras (0 dBm parece mejor que -58). El firmware gastaba ~100 s (5 intentos) en `INFINITUM181E_EXT` antes de probar la red real, y la ventana de sincronización en modo batería dura 90 s: se cerraba antes de conectar. Ahora esas redes se marcan con RSSI -127, se ordenan al final y las descarta el filtro de -85 dBm.
+- Incluye la corrección de `battery_voltage: 0` / `absent` de v5.3.14 (el ADC de respaldo de `vbatPin` sin divisor).
+- **Cambiado: versión** a `v5.3.15-MQTT`.
+
+## v5.3.14-MQTT - 2026-12-09
+
+- **Corregido: `battery_voltage: 0` y `battery_status: "absent"` con la célula a 4,2 V.** Cuando una lectura del INA219 fallaba (NAN), `checkVoltage()` caía al ADC de respaldo de `vbatPin`, pero en esta placa el divisor se quitó y el pin flota en 0 V, así que publicaba "batería ausente" durante un minuto. Ahora, si el INA ya ha dado lecturas válidas, un fallo puntual de I2C se ignora y se conserva la última tensión buena; sólo tras 10 chequeos seguidos sin lectura se vuelve al ADC.
+- **Cambiado: versión** a `v5.3.14-MQTT`.
+
+## v5.3.13-MQTT - 2026-12-09
+
+- **Corregido: `GET /api/wifi/scan` devolvía siempre `[]`.** El handler leía `WiFi.scanComplete()` en vez de la lista que ya rellena `wifiScanTask` (`wifiNetworks`, desde `WiFiManager::scanNetworks()`); con `-1` (`WIFI_SCAN_RUNNING`) no encajaba en ninguna rama. Ahora sirve esa caché y, si está vacía, pide un escaneo a la tarea.
+- **Cambiado: versión** a `v5.3.13-MQTT`.
+
+## v5.3.12-MQTT - 2026-12-09
+
+- **Corregido: el actualizador automático se autodesactualizaba a la versión anterior en cada arranque.** `claveVersion()` sumaba los dígitos de cada campo en vez de acumularlos (`factor[]` + `clave +=`), así que `v5.3.11` producía la clave `50302`, menor que la de `v5.3.8` (`50308`): al arrancar, GitHub devolvía v5.3.8 («última») y la placa la instalaba sola, perdiendo cualquier versión con parche de dos cifras. Ahora cada campo se acumula (`"11"` → 11) y la clave es `mayor*1000000 + menor*1000 + parche`.
+- Incluye los arreglos de escaneo WiFi de v5.3.9/v5.3.11 (modo STA antes de escanear, `WIFI_SCAN_RUNNING` ya no se trata como error).
+- **Cambiado: versión** a `v5.3.12-MQTT`.
+
+## v5.3.11-MQTT - 2026-12-09
+
+- **Corregido: los OTA anteriores se revertían solos a los ~2 minutos.** La app nueva arrancaba en estado `PENDING_VERIFY` y, al no llamar a `esp_ota_mark_app_valid_cancel_rollback()`, el bootloader devolvía la placa al firmware anterior en el siguiente reinicio. Por eso los parches de v5.3.9/v5.3.10 solo se veían durante dos minutos. Ahora `setup()` marca la app como válida al arrancar.
+- **Cambiado: versión** a `v5.3.11-MQTT`.
+
+## v5.3.10-MQTT - 2026-12-09
+
+- **Corregido: el escaneo de redes daba error aunque funcionaba.** El código trataba `-1` (`WIFI_SCAN_RUNNING`, escaneo en curso) como fallo: lanzaba el fallback síncrono encima del asíncrono y abortaba el bucle de espera al primer tick. Ahora solo `WIFI_SCAN_FAILED` (-2) se considera fallo y el bucle espera mientras el escaneo siga en curso.
+- **Cambiado: versión** a `v5.3.10-MQTT`.
+
+## v5.3.9-MQTT - 2026-12-09
+
+- **Corregido: el escaneo de redes WiFi fallaba siempre** (`❌ Error al escanear redes WiFi (síncrono)`) y la web se quedaba sin lista de redes, imposibilitando añadir una red nueva. Causa: `WiFiManager::scanNetworks()` se llamaba antes de fijar el modo, con la radio en `WIFI_OFF`, y `esp_wifi_scan_start` devolvía `-2`. Ahora se fija `WiFi.mode(WIFI_STA)` (con `setSleep(false)` y TX 8,5 dBm) antes de escanear.
+- **Agregado: el fallo de escaneo registra el código numérico** devuelto por el driver, para distinguir un problema de estado de uno de radio.
+- **Cambiado: versión** a `v5.3.9-MQTT`.
+
+## v5.3.8-MQTT - 2026-12-09
+
+- **Cambiado: potencia de transmisión WiFi de 19,5 dBm a 8,5 dBm** (`WiFi.setTxPower(WIFI_POWER_8_5dBm)` en `connectWithRetries` y en `startAPMode`). A 19,5 dBm el pico de la radio (~240 mA) tumbaba la alimentación de la placa al arrancar y entraba en bucle de reinicios con motivo `POWERON` justo al escanear/conectar. Se pierde algo de alcance.
+- **Cambiado: versión** a `v5.3.8-MQTT`.
+
+## v5.3.7-MQTT - 2026-12-08
+
+- **Corregido: la causa real de los reinicios por `Panic/Crash`.** `prepareCORSResponse()` creaba un objeto `AsyncWebServerResponse` (con tres cabeceras CORS) que en `/sensor_data` y `/esp_status` **nunca se enviaba ni se liberaba**: cada consulta del panel filtraba ~1-2 KB. Con la web abierta (`/sensor_data` cada 5 s y `/esp_status` cada 10 s) el heap caía ~10 KB cada 30 s y el ESP32 acababa en panic a los ~15 minutos. Ahora la respuesta se crea **con el cuerpo** y se envía, así que el framework la libera; las cabeceras CORS se mantienen.
+- **Cambiado: versión** a `v5.3.7-MQTT`.
+
+## v5.3.6-MQTT - 2026-12-08
+
+- **Corregido: fuga de heap que acababa en `Panic/Crash` (~10 KB cada 30 s).** El temporizador SSE publicaba el JSON del sensor cada 5 s aunque la pestaña del panel estuviera en segundo plano; `AsyncEventSource` encolaba los mensajes que el cliente no drenaba (~1,7 KB por envío) hasta agotar el heap. El SSE queda desactivado: `data/index.html` ya consulta `/sensor_data` cada 5 s por `fetch`, así que el panel no pierde ninguna función.
+- **Cambiado: versión** a `v5.3.6-MQTT`.
+
+## v5.3.5-MQTT - 2026-12-08
+
+- **Corregido: reinicios por `Panic/Crash` cuando el heap se agotaba.** Con RSSI en el límite (-68/-70 dBm) el umbral `MIN_RSSI` de -70 dBm desconectaba un enlace que funciona perfectamente, y los paquetes MQTT se acumulaban en la cola de salida (~1 KB cada uno). Se baja el umbral a **-80 dBm**.
+- **Agregado: watchdog de cola MQTT.** Si con MQTT "conectado" el heap cae por debajo de 95 KB, se vacía la cola y se reconecta (hasta una vez cada 2 min): una conexión zombie mantenía `connected()` en true y la cola crecía sin límite.
+- **Cambiado: el reinicio por heap crítico pasa de 45 KB a 55 KB**, para reiniciar de forma controlada antes de que falle una reserva de memoria (el panic ocurría cerca de los 40 KB).
+- **Agregado: diagnóstico en el log cada 20 publicaciones** (`📤 MQTT id=… heap A→B`) para ver si la cola de salida está reteniendo paquetes.
+- **Cambiado: versión** a `v5.3.5-MQTT`.
+
+## v5.3.4-MQTT - 2026-12-08
+
+- **Agregado: modo batería.** Con la red eléctrica cortada (detectada por el INA219) y tras 3 min de gracia, se desconecta el MQTT y se apaga el WiFi (`WiFi.mode(WIFI_OFF)`), que es lo que más consume. Cada hora se enciende 90 s para vaciar el backlog y volver a apagarlo; al volver la red se reactiva al instante. Con la placa a batería se pasa de ~279 mA a ~80 mA.
+- **Agregado: la hora exacta del corte queda en el log**, en formato `🔋 Corte de energía a las 12:34:56 — funcionando a batería`, y la del restablecimiento. Visible en `/logview` y en `/downloadLog`.
+- **Agregado: corriente y potencia del INA219 en el panel web** (`/sensor_data` → `battery_current`, `battery_power`, `mains_power`), con dos tarjetas nuevas junto a la de batería.
+- **Cambiado: el NeoPixel ya no queda encendido.** Da un latido de 3 s cada 30 s con el color de estado (rojo sin WiFi, ámbar sin MQTT, naranja batería baja, verde OK) y se apaga el resto del tiempo. Con corte de red sigue siendo lámpara blanca fija.
+- **Agregado: aviso de OTA en el NeoPixel**, azul pulsante mientras se escribe el firmware.
+- **Cambiado: versión** a `v5.3.4-MQTT`.
+
+## v5.3.3-MQTT - 2026-12-08
+
+- **Agregado: detección de corte de energía eléctrica sin hardware extra**, deducida del signo de la corriente del INA219 (corriente negativa = el cargador está metiendo; positiva = la célula alimenta la placa). El estado se publica como `mainsPower` en la telemetría y cada cambio se registra en `/logview` y se avisa por Telegram.
+- **Agregado: modo ahorro automático a batería.** Sin red, la telemetría pasa de publicar cada 3 s a cada 60 s y se activa el *modem sleep* del WiFi; al volver la red se restaura el ritmo normal.
+- **Agregado: el NeoPixel se pone en blanco a plena potencia mientras no hay red** (lámpara de emergencia). Al volver la red recupera el brillo 60 y los colores de estado.
+- **Cambiado: versión** a `v5.3.3-MQTT`.
+
+## v5.3.2-MQTT - 2026-12-08
+
+- **Corregido: la interfaz mostraba "Batería ausente" aunque la célula estuviera puesta.** El estado lo decidía solo el ADC de `vbatPin` (divisor 2:1); si el divisor no está conectado (por ejemplo al llevar el positivo de la célula al INA219), lee 0 V y lo interpreta como ausente. Ahora `checkVoltage()` usa la lectura del **INA219 cuando está presente** y solo cae al ADC si no hay INA.
+- **Cambiado: la evaluación de estado y sus logs se extraen a `evaluarVoltaje()`**, compartida por ambas fuentes (mismos umbrales `minDetectVoltage` / `voltageThreshold`).
+- **Cambiado: versión** a `v5.3.2-MQTT`.
+
+## v5.3.1-MQTT - 2026-12-07
+
+- **Corregido: el INA219 solo se detectaba al arrancar.** Si no respondía en `setup()`, quedaba desactivado hasta el siguiente reinicio. Ahora `loopPowerMonitor()` reintenta la inicialización cada 5 s y, al recuperarse, vuelve a publicar `batteryVoltage`/`batteryCurrent`/`batteryPower` sin reiniciar.
+- **Corregido: al perder el INA219 se conservaba la última lectura.** Ahora `batVolts` pasa a `NAN` y `getBatterySnapshot()` devuelve `false`, así que no se publican datos de batería obsoletos ni el LED se pone naranja por un voltaje viejo.
+- **Cambiado: los eventos del INA219 se escriben en el log del panel** (`writeLog`), visibles en `/logview`: detectado, no detectado, reconectado y dejó de responder.
+- **Cambiado: versión** a `v5.3.1-MQTT`.
+
 ## v5.3.0-MQTT - 2026-12-07
 
 - **Agregado: monitoreo de batería con INA219 (I2C 0x40)** en el módulo nuevo `src/PowerMonitor.cpp`. Lee el shunt (0,1 Ω en el positivo de la célula, LSB 10 µV) y el voltaje de bus (LSB 4 mV) y publica `batteryVoltage`, `batteryCurrent` y `batteryPower` en la telemetría MQTT. Si el INA219 no responde, los campos se omiten y la estación sigue normal.
