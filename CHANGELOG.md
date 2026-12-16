@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## v5.3.20-MQTT - 2026-12-16
+
+- **Corregido: la alerta `Broker MQTT inaccesible (WiFi OK)` saltaba con cortes minimos.** El umbral sube de 15 s a 60 s y `brokerDownAlerted` se reinicia al reconectar MQTT.
+- **Corregido: el log rotaba cada ~15 min y se perdian los eventos.** El volcado de heap pasa de cada 30 s a cada 10 min.
+- **Cambiado: watchdog de MQTT zombie** de 95 KB a 60 KB (el heap normal ronda 131 KB y el minimo 62 KB; el umbral anterior desconectaba MQTT a proposito).
+- **Cambiado: version** a `v5.3.20-MQTT`.
+
 ## v5.3.19-MQTT - 2026-12-10
 
 - **Corregido: al agotarse la bateria se perdia TODO el backlog.** Un solo fichero con append (`/backlog.txt`) quedaba inconsistente si la energia se cortaba a mitad de escritura: en la prueba del 9-10 dic se descartaron 78 registros (unas 13 h) y tambien se perdio `/error.log`. Ahora cada lectura es un **fichero propio** `/bl_NNNNNN.txt`: un corte solo puede perder el ultimo, y los registros corruptos se descartan de uno en uno.

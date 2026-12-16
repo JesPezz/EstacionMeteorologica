@@ -341,7 +341,7 @@ void loop() {
   
   // 🧠 Monitoreo periódico de memoria para diagnosticar fugas/fragmentación (cada ~30 seg)
   static unsigned long lastHeapLog = 0;
-  if (millis() - lastHeapLog >= 30000) {
+  if (millis() - lastHeapLog >= 600000) {
       lastHeapLog = millis();
       writeLog("🧠 Heap Libre: " + String(ESP.getFreeHeap()) + " bytes | Min Heap: " + String(ESP.getMinFreeHeap()) + " bytes");
       if (ESP.getFreeHeap() < 40000) {
@@ -405,11 +405,12 @@ void loop() {
   if (WiFi.status() == WL_CONNECTED && mqttClient.connected()) {
       // Broker vivo: reiniciar el contador del watchdog de broker
       brokerDownSince = 0;
+      brokerDownAlerted = false;
 
       // ♻️ MQTT zombie: connected() sigue en true pero el socket está muerto y los
       // paquetes se acumulan en la cola de salida (~1 KB cada uno) hasta agotar el
       // heap. Con la conexión "viva" el ping nunca vence, así que se detecta por heap.
-      if (ESP.getFreeHeap() < 95000) {
+      if (ESP.getFreeHeap() < 60000) {
           static unsigned long lastQueueReset = 0;
           if (millis() - lastQueueReset > 120000) {
               lastQueueReset = millis();
@@ -475,7 +476,7 @@ void loop() {
               brokerDownSince = millis();
               brokerDownAlerted = false;
           }
-          if (!brokerDownAlerted && (millis() - brokerDownSince >= 15000)) {
+          if (!brokerDownAlerted && (millis() - brokerDownSince >= 60000)) {
               brokerDownAlerted = true;
               Serial.println("🚨 Broker MQTT inaccesible con WiFi OK. Activando backlog.");
               writeLog("🚨 Broker MQTT inaccesible con WiFi OK. Activando backlog.");
