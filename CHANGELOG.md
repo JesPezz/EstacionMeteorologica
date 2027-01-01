@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## v5.3.21-MQTT - 2026-12-31
+
+- **Agregado: secuencia de luces de fin de año en todas las estaciones.** Del 31-dic 23:59:55 al 1-ene 00:05:00 (5 min, hora de NTP) el LED destella solo: 600 ms de arcoíris + 600 ms de 4 destellos blancos en el NeoPixel, y el mismo ritmo en el LED integrado de la placa por si el equipo no lleva NeoPixel. Respeta las prioridades de siempre (lámpara de emergencia sin red y azul de OTA).
+- **Cambiado: version** a `v5.3.21-MQTT`.
+
 ## v5.3.20-MQTT - 2026-12-16
 
 - **Corregido: la alerta `Broker MQTT inaccesible (WiFi OK)` saltaba con cortes minimos.** El umbral sube de 15 s a 60 s y `brokerDownAlerted` se reinicia al reconectar MQTT.

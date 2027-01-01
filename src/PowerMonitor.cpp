@@ -78,6 +78,64 @@ static void pintar(uint8_t r, uint8_t g, uint8_t b, uint8_t brillo) {
     pixel.show();
 }
 
+// --- Fin de año: cinco minutos de destellos --------------------------------
+// Ventana 31-dic 23:59:55 → 1-ene 00:05:00. La hora viene de NTP, así que las
+// cinco estaciones arrancan solas y a la vez, sin comando por MQTT.
+#define FIESTA_DURACION_S 305
+#define FIESTA_BRILLO     220
+#define FIESTA_PASO_MS    1200   // un ciclo: arcoíris + ráfaga de destellos
+#define FIESTA_ARCO_MS    600
+
+static time_t fiestaT0 = 0;
+
+static void pintarColor(uint32_t c, uint8_t brillo) {
+    pintar((uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c, brillo);
+}
+
+static bool enFiesta() {
+    static time_t ultimo = 0;
+    static bool dentro = false;
+    time_t ahora = time(nullptr);
+    if (ahora == ultimo) return dentro;      // el chequeo es por segundo
+    ultimo = ahora;
+    fiestaT0 = 0;
+
+    if (ahora < 1700000000) return dentro = false;   // reloj aún sin NTP
+
+    struct tm t;
+    localtime_r(&ahora, &t);
+    if (!((t.tm_mon == 11 && t.tm_mday == 31) || (t.tm_mon == 0 && t.tm_mday == 1)))
+        return dentro = false;
+
+    struct tm ini = t;
+    ini.tm_mon = 11; ini.tm_mday = 31;
+    if (t.tm_mon == 0) ini.tm_year--;         // 1-ene: el 31-dic es del año anterior
+    ini.tm_hour = 23; ini.tm_min = 59; ini.tm_sec = 55;
+    ini.tm_isdst = -1;                        // que mktime decida el horario de verano
+    time_t t0 = mktime(&ini);
+    dentro = (ahora >= t0 && ahora < t0 + FIESTA_DURACION_S);
+    if (dentro) fiestaT0 = t0;
+    return dentro;
+}
+
+static void pintarFiesta(long faseMs) {
+    uint32_t t = (uint32_t)faseMs % FIESTA_PASO_MS;
+    if (t < FIESTA_ARCO_MS) {
+        uint16_t tono = (uint16_t)(t * 1536 / FIESTA_ARCO_MS);   // vuelta completa
+        pintarColor(Adafruit_NeoPixel::ColorHSV(tono), FIESTA_BRILLO);
+    } else {
+        bool encendido = ((t - FIESTA_ARCO_MS) % 150) < 75;      // 4 destellos
+        pintarColor(encendido ? 0xFFFFFF : 0x000000, encendido ? 255 : 0);
+    }
+}
+
+// Para el LED integrado (que no tiene color): ms desde el inicio de la fiesta,
+// o -1 si no toca. Ambas salidas comparten fase para destellar a la vez.
+long msFiesta() {
+    if (!enFiesta()) return -1;
+    return (long)(time(nullptr) - fiestaT0) * 1000L + millis() % 1000;
+}
+
 static void animarLed() {
     static unsigned long ultimoTick = 0;
     static unsigned long latidoInicio = 0;
@@ -96,6 +154,13 @@ static void animarLed() {
         uint8_t b = (fase < 400) ? (uint8_t)(255 - fase * 255 / 400)
                                  : (uint8_t)((fase - 400) * 255 / 400);
         pintar(0, 80, 255, b);
+        return;
+    }
+
+    // Fin de año: fiesta (después de OTA y del modo lámpara).
+    long faseFiesta = msFiesta();
+    if (faseFiesta >= 0) {
+        pintarFiesta(faseFiesta);
         return;
     }
 

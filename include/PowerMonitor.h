@@ -10,5 +10,7 @@ bool getBatterySnapshot(float &volts, float &amps);
 bool isMainsOk();
 // Aviso de OTA en curso: azul pulsante mientras se escribe el firmware.
 void ledAvisoOta(bool activo);
+// Fin de año: ms transcurridos de la secuencia de destellos, o -1 si no toca.
+long msFiesta();
 
 #endif
